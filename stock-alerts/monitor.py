@@ -1,5 +1,7 @@
+import json
 import os
 import smtplib
+import urllib.request
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -163,10 +165,13 @@ def evaluate_stock(name: str, candidates: list[str]) -> dict:
     }
 
 
-def send_email(subject: str, body_text: str) -> None:
-    smtp_user = os.environ["SMTP_USER"]
-    smtp_pass = os.environ["SMTP_PASS"]
-    alert_to = os.environ["ALERT_TO"]
+def send_email(subject: str, body_text: str) -> bool:
+    smtp_user = os.getenv("SMTP_USER")
+    smtp_pass = os.getenv("SMTP_PASS")
+    alert_to = os.getenv("ALERT_TO")
+    if not (smtp_user and smtp_pass and alert_to):
+        print("Email secrets not configured. Skipping email.")
+        return False
 
     msg = MIMEMultipart()
     msg["From"] = smtp_user
@@ -177,6 +182,33 @@ def send_email(subject: str, body_text: str) -> None:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
         server.login(smtp_user, smtp_pass)
         server.send_message(msg)
+    return True
+
+
+def send_telegram(subject: str, body_text: str) -> bool:
+    bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    if not (bot_token and chat_id):
+        print("Telegram secrets not configured. Skipping Telegram.")
+        return False
+
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    full_text = f"{subject}\n\n{body_text}"
+
+    # Telegram enforces a 4096-character limit per message
+    chunks = [full_text[i:i + 4000] for i in range(0, len(full_text), 4000)]
+    for chunk in chunks:
+        payload = json.dumps({"chat_id": chat_id, "text": chunk}).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"Telegram API returned status {resp.status}")
+    return True
 
 
 def main():
@@ -222,10 +254,13 @@ def main():
 
     if fresh_buys or fresh_exits or SEND_DAILY_SUMMARY:
         tag = f"{len(fresh_buys)} BUY, {len(fresh_exits)} EXIT" if (fresh_buys or fresh_exits) else "Daily Summary"
-        send_email(f"[Stock Alert] {tag} — {run_date}", report)
-        print("\nEmail sent successfully.")
+        subject = f"[Stock Alert] {tag} — {run_date}"
+        if send_email(subject, report):
+            print("\nEmail sent successfully.")
+        if send_telegram(subject, report):
+            print("Telegram alert sent successfully.")
     else:
-        print("\nNo fresh signals today. Skipping email.")
+        print("\nNo fresh signals today. Skipping notifications.")
 
 
 if __name__ == "__main__":
