@@ -5,6 +5,7 @@ import urllib.request
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -19,29 +20,16 @@ EXIT_BUF_PCT = 3.0
 CONFIRM_BARS = 3
 
 SEND_DAILY_SUMMARY = os.getenv("SEND_DAILY_SUMMARY", "false").lower() == "true"
+WATCHLIST_PATH = Path(__file__).resolve().parent / "watchlist.json"
 
-# --- Watchlist (Rows 31-49 with NSE/BSE Yahoo Finance Tickers) ---
-WATCHLIST = {
-    "Sacheerome": ["SACHEEROME.NS"],
-    "Action Const.Eq.": ["ACE.NS"],
-    "SJS Enterprises": ["SJS.NS"],
-    "Kingfa Science": ["KINGFA.NS"],
-    "SPR Auto Technologies": ["SHRIPISTON.NS"],
-    "Ajax Engineering": ["AJAXENGG.NS"],
-    "Sri Lotus": ["LOTUSDEV.NS", "LOTUSDEV.BO"],
-    "Kirl.Pneumatic": ["KIRLPNU.NS", "KIRLPNU.BO"],
-    "Garware Hi Tech": ["GRWRHITECH.NS"],
-    "Venus Pipes": ["VENUSPIPES.NS"],
-    "Indegene": ["INDGN.NS"],
-    "Privi Speci.": ["PRIVISCL.NS"],
-    "Technocraft Ven.": ["TECHNOCRAF.NS", "544864.BO"],
-    "Ramco Systems": ["RAMCOSYS.NS"],
-    "Kwality Pharma": ["KPL.BO"],
-    "Tips Music": ["TIPSMUSIC.NS"],
-    "Kanohar Elect.": ["KANOHAR.NS", "544911.BO"],
-    "Algoquant Fin": ["505725.BO", "ALGOQUANT.BO"],
-    "Krishna Defence": ["KRISHNADEF.NS"],
-}
+
+def load_watchlist(path: Path = WATCHLIST_PATH) -> dict[str, list[str]]:
+    """Load watchlist tickers from external JSON file."""
+    with path.open("r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return data
 
 
 def fetch_ohlc(candidates: list[str], period: str = "2y") -> tuple[str | None, pd.DataFrame]:
@@ -215,7 +203,8 @@ def main():
     ist = timezone(timedelta(hours=5, minutes=30))
     run_date = datetime.now(ist).strftime("%d %b %Y")
 
-    results = [evaluate_stock(name, tickers) for name, tickers in WATCHLIST.items()]
+    watchlist = load_watchlist()
+    results = [evaluate_stock(name, tickers) for name, tickers in watchlist.items()]
     fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
     fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
 
@@ -243,11 +232,11 @@ def main():
     for r in results:
         if "sma200" in r:
             lines.append(
-                f"{r['name']:22s} | {r['ticker']:14s} | Rs {r['close']:8.2f} "
+                f"{r['name']:30s} | {r['ticker']:14s} | Rs {r['close']:8.2f} "
                 f"| 200D: {r['dist_200_pct']:+5.1f}% | {r['status']}"
             )
         else:
-            lines.append(f"{r['name']:22s} | {r['ticker']:14s} | {r['status']}")
+            lines.append(f"{r['name']:30s} | {r['ticker']:14s} | {r['status']}")
 
     report = "\n".join(lines)
     print(report)
