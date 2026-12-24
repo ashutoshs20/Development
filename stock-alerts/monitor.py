@@ -1,0 +1,232 @@
+import os
+import smtplib
+from datetime import datetime, timezone, timedelta
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+
+# --- Strategy Parameters (Matches TradingView 200 DMA + ST) ---
+ST_ATR_LEN = 10
+ST_FACTOR = 3.5
+SMA_SLOW_LEN = 200
+SLOPE_LOOKBACK = 20
+EXIT_BUF_PCT = 3.0
+CONFIRM_BARS = 3
+
+SEND_DAILY_SUMMARY = os.getenv("SEND_DAILY_SUMMARY", "false").lower() == "true"
+
+# --- Watchlist (Rows 31-49 with NSE/BSE Yahoo Finance Tickers) ---
+WATCHLIST = {
+    "Sacheerome": ["SACHEEROME.NS"],
+    "Action Const.Eq.": ["ACE.NS"],
+    "SJS Enterprises": ["SJS.NS"],
+    "Kingfa Science": ["KINGFA.NS"],
+    "SPR Auto Technologies": ["SHRIPISTON.NS"],
+    "Ajax Engineering": ["AJAXENGG.NS"],
+    "Sri Lotus": ["LOTUSDEV.NS", "LOTUSDEV.BO"],
+    "Kirl.Pneumatic": ["KIRLPNU.NS", "KIRLPNU.BO"],
+    "Garware Hi Tech": ["GRWRHITECH.NS"],
+    "Venus Pipes": ["VENUSPIPES.NS"],
+    "Indegene": ["INDGN.NS"],
+    "Privi Speci.": ["PRIVISCL.NS"],
+    "Technocraft Ven.": ["TECHNOCRAF.NS", "544864.BO"],
+    "Ramco Systems": ["RAMCOSYS.NS"],
+    "Kwality Pharma": ["KPL.BO"],
+    "Tips Music": ["TIPSMUSIC.NS"],
+    "Kanohar Elect.": ["KANOHAR.NS", "544911.BO"],
+    "Algoquant Fin": ["505725.BO", "ALGOQUANT.BO"],
+    "Krishna Defence": ["KRISHNADEF.NS"],
+}
+
+
+def fetch_ohlc(candidates: list[str], period: str = "2y") -> tuple[str | None, pd.DataFrame]:
+    """Fetch daily OHLC from Yahoo Finance with .NS -> .BO fallback."""
+    for ticker in candidates:
+        df = yf.download(ticker, period=period, interval="1d", auto_adjust=True, progress=False)
+        if df is not None and not df.empty:
+            if isinstance(df.columns, pd.MultiIndex):
+                df.columns = df.columns.get_level_values(0)
+            df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
+            if len(df) > 0:
+                return ticker, df
+    return None, pd.DataFrame()
+
+
+def compute_supertrend(df: pd.DataFrame, period: int = 10, factor: float = 3.5) -> pd.DataFrame:
+    """Computes Supertrend using Wilder's RMA for ATR (matches TradingView ta.supertrend)."""
+    high = df["High"]
+    low = df["Low"]
+    close = df["Close"]
+    prev_close = close.shift(1)
+
+    tr = pd.concat(
+        [high - low, (high - prev_close).abs(), (low - prev_close).abs()],
+        axis=1,
+    ).max(axis=1)
+
+    atr = tr.ewm(alpha=1 / period, adjust=False).mean()
+    hl2 = (high + low) / 2.0
+
+    basic_upper = hl2 + (factor * atr)
+    basic_lower = hl2 - (factor * atr)
+
+    final_upper = np.zeros(len(df))
+    final_lower = np.zeros(len(df))
+    direction = np.ones(len(df), dtype=int)  # 1 = Bullish, -1 = Bearish
+    st_val = np.zeros(len(df))
+
+    for i in range(len(df)):
+        if i == 0:
+            final_upper[i] = basic_upper.iloc[i]
+            final_lower[i] = basic_lower.iloc[i]
+            direction[i] = 1
+            st_val[i] = final_lower[i]
+            continue
+
+        if basic_upper.iloc[i] < final_upper[i - 1] or close.iloc[i - 1] > final_upper[i - 1]:
+            final_upper[i] = basic_upper.iloc[i]
+        else:
+            final_upper[i] = final_upper[i - 1]
+
+        if basic_lower.iloc[i] > final_lower[i - 1] or close.iloc[i - 1] < final_lower[i - 1]:
+            final_lower[i] = basic_lower.iloc[i]
+        else:
+            final_lower[i] = final_lower[i - 1]
+
+        if direction[i - 1] == -1 and close.iloc[i] > final_upper[i - 1]:
+            direction[i] = 1
+        elif direction[i - 1] == 1 and close.iloc[i] < final_lower[i - 1]:
+            direction[i] = -1
+        else:
+            direction[i] = direction[i - 1]
+
+        st_val[i] = final_lower[i] if direction[i] == 1 else final_upper[i]
+
+    out = df.copy()
+    out["ST_Value"] = st_val
+    out["ST_Dir"] = direction
+    return out
+
+
+def evaluate_stock(name: str, candidates: list[str]) -> dict:
+    ticker, df = fetch_ohlc(candidates)
+    if ticker is None or df.empty:
+        return {"name": name, "ticker": candidates[0], "status": "DATA_ERROR", "signal": None}
+
+    min_bars = SMA_SLOW_LEN + SLOPE_LOOKBACK + 2
+    if len(df) < min_bars:
+        last_close = df["Close"].iloc[-1]
+        return {
+            "name": name,
+            "ticker": ticker,
+            "close": round(float(last_close), 2),
+            "status": f"RECENT_IPO ({len(df)}/{min_bars} bars)",
+            "signal": None,
+        }
+
+    df = compute_supertrend(df, ST_ATR_LEN, ST_FACTOR)
+    df["SMA200"] = df["Close"].rolling(SMA_SLOW_LEN).mean()
+    df["ExitFloor"] = df["SMA200"] * (1.0 - EXIT_BUF_PCT / 100.0)
+    df["MacroOK"] = (df["Close"] > df["SMA200"]) & (df["SMA200"] > df["SMA200"].shift(SLOPE_LOOKBACK))
+    df["BuyState"] = (df["ST_Dir"] == 1) & df["MacroOK"]
+
+    below_floor = (df["Close"] < df["ExitFloor"]).astype(int)
+    consec_below = below_floor.groupby((below_floor != below_floor.shift()).cumsum()).cumsum()
+    df["FloorBroken"] = consec_below >= CONFIRM_BARS
+
+    curr = df.iloc[-1]
+    prev = df.iloc[-2]
+
+    signal = None
+    if curr["BuyState"] and not prev["BuyState"]:
+        signal = "FRESH BUY"
+    elif curr["ST_Dir"] == -1 and prev["ST_Dir"] == 1:
+        signal = "EXIT (ST Flip)"
+    elif curr["FloorBroken"] and not prev["FloorBroken"]:
+        signal = "EXIT (200 DMA Broken)"
+
+    status = "IN UPTREND" if curr["BuyState"] else ("ST BULL / MACRO OFF" if curr["ST_Dir"] == 1 else "BEARISH / CASH")
+
+    return {
+        "name": name,
+        "ticker": ticker,
+        "date": df.index[-1].strftime("%Y-%m-%d"),
+        "close": round(float(curr["Close"]), 2),
+        "sma200": round(float(curr["SMA200"]), 2),
+        "st_val": round(float(curr["ST_Value"]), 2),
+        "dist_200_pct": round(((float(curr["Close"]) / float(curr["SMA200"])) - 1) * 100, 1),
+        "status": status,
+        "signal": signal,
+    }
+
+
+def send_email(subject: str, body_text: str) -> None:
+    smtp_user = os.environ["SMTP_USER"]
+    smtp_pass = os.environ["SMTP_PASS"]
+    alert_to = os.environ["ALERT_TO"]
+
+    msg = MIMEMultipart()
+    msg["From"] = smtp_user
+    msg["To"] = alert_to
+    msg["Subject"] = subject
+    msg.attach(MIMEText(body_text, "plain"))
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+        server.login(smtp_user, smtp_pass)
+        server.send_message(msg)
+
+
+def main():
+    ist = timezone(timedelta(hours=5, minutes=30))
+    run_date = datetime.now(ist).strftime("%d %b %Y")
+
+    results = [evaluate_stock(name, tickers) for name, tickers in WATCHLIST.items()]
+    fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
+    fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
+
+    lines = [f"200 DMA + Supertrend (10, 3.5) Daily Scan — {run_date}\n"]
+
+    if fresh_buys:
+        lines.append("=== FRESH BUY SIGNALS ===")
+        for r in fresh_buys:
+            lines.append(
+                f"BUY  | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
+                f"| 200 DMA: Rs {r['sma200']} ({r['dist_200_pct']:+.1f}%) | ST: Rs {r['st_val']}"
+            )
+        lines.append("")
+
+    if fresh_exits:
+        lines.append("=== FRESH EXIT SIGNALS ===")
+        for r in fresh_exits:
+            lines.append(
+                f"{r['signal']} | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
+                f"| 200 DMA: Rs {r['sma200']} | ST: Rs {r['st_val']}"
+            )
+        lines.append("")
+
+    lines.append("=== FULL WATCHLIST STATUS ===")
+    for r in results:
+        if "sma200" in r:
+            lines.append(
+                f"{r['name']:22s} | {r['ticker']:14s} | Rs {r['close']:8.2f} "
+                f"| 200D: {r['dist_200_pct']:+5.1f}% | {r['status']}"
+            )
+        else:
+            lines.append(f"{r['name']:22s} | {r['ticker']:14s} | {r['status']}")
+
+    report = "\n".join(lines)
+    print(report)
+
+    if fresh_buys or fresh_exits or SEND_DAILY_SUMMARY:
+        tag = f"{len(fresh_buys)} BUY, {len(fresh_exits)} EXIT" if (fresh_buys or fresh_exits) else "Daily Summary"
+        send_email(f"[Stock Alert] {tag} — {run_date}", report)
+        print("\nEmail sent successfully.")
+    else:
+        print("\nNo fresh signals today. Skipping email.")
+
+
+if __name__ == "__main__":
+    main()
