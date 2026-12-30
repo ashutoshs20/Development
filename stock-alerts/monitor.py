@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import smtplib
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 import yfinance as yf
 
 # --- Strategy Parameters (Matches TradingView 200 DMA + ST) ---
@@ -21,6 +23,8 @@ CONFIRM_BARS = 3
 
 SEND_DAILY_SUMMARY = os.getenv("SEND_DAILY_SUMMARY", "false").lower() == "true"
 WATCHLIST_PATH = Path(__file__).resolve().parent / "watchlist.json"
+NIFTY_500_CSV_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
+BATCH_SIZE = 75
 
 
 def load_watchlist(path: Path = WATCHLIST_PATH) -> dict[str, list[str]]:
@@ -32,17 +36,137 @@ def load_watchlist(path: Path = WATCHLIST_PATH) -> dict[str, list[str]]:
     return data
 
 
-def fetch_ohlc(candidates: list[str], period: str = "2y") -> tuple[str | None, pd.DataFrame]:
-    """Fetch daily OHLC from Yahoo Finance with .NS -> .BO fallback."""
-    for ticker in candidates:
-        df = yf.download(ticker, period=period, interval="1d", auto_adjust=True, progress=False)
-        if df is not None and not df.empty:
+def load_nifty500_tickers(fallback_path: Path = WATCHLIST_PATH) -> dict[str, list[str]]:
+    """Fetch all Nifty 500 constituents from NSE Indices as Yahoo Finance (.NS -> .BO) candidates."""
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Referer": "https://www.niftyindices.com/",
+    }
+    try:
+        resp = requests.get(NIFTY_500_CSV_URL, headers=headers, timeout=15)
+        resp.raise_for_status()
+        df = pd.read_csv(io.StringIO(resp.text))
+        if "Symbol" not in df.columns:
+            raise ValueError(f"Missing 'Symbol' column in CSV. Columns: {list(df.columns)}")
+
+        has_company = "Company Name" in df.columns
+        watchlist: dict[str, list[str]] = {}
+        seen_symbols: set[str] = set()
+
+        for _, row in df.iterrows():
+            raw_sym = row.get("Symbol")
+            if pd.isna(raw_sym):
+                continue
+            sym = str(raw_sym).strip()
+            if not sym or sym in seen_symbols:
+                continue
+            seen_symbols.add(sym)
+
+            raw_name = row.get("Company Name") if has_company else None
+            name = str(raw_name).strip() if raw_name is not None and not pd.isna(raw_name) and str(raw_name).strip() else sym
+            watchlist[name] = [f"{sym}.NS", f"{sym}.BO"]
+
+        if len(watchlist) >= 490:
+            print(f"Loaded {len(watchlist)} tickers from Nifty 500.")
+            return watchlist
+        raise ValueError(f"Unexpected ticker count: {len(watchlist)}")
+    except Exception as e:
+        print(f"Nifty 500 fetch failed ({e}). Falling back to {fallback_path}.")
+        return load_watchlist(fallback_path)
+
+
+def _extract_ticker_df(raw: pd.DataFrame, ticker: str, single_ticker: bool) -> pd.DataFrame:
+    """Safely extract OHLCV DataFrame for a single ticker from a yf.download() result."""
+    if raw is None or raw.empty:
+        return pd.DataFrame()
+    try:
+        if single_ticker:
+            df = raw.copy()
             if isinstance(df.columns, pd.MultiIndex):
-                df.columns = df.columns.get_level_values(0)
-            df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
-            if len(df) > 0:
-                return ticker, df
-    return None, pd.DataFrame()
+                if ticker in df.columns.get_level_values(0):
+                    df = df[ticker]
+                else:
+                    df.columns = df.columns.get_level_values(0)
+        elif isinstance(raw.columns, pd.MultiIndex):
+            if ticker not in raw.columns.get_level_values(0):
+                return pd.DataFrame()
+            df = raw[ticker].copy()
+        else:
+            return pd.DataFrame()
+
+        needed = ["Open", "High", "Low", "Close", "Volume"]
+        if not all(col in df.columns for col in needed):
+            return pd.DataFrame()
+        df = df[needed].dropna()
+        return df if not df.empty else pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+
+
+def _batch_download(tickers: list[str], period: str, chunk_size: int) -> dict[str, pd.DataFrame]:
+    """Download OHLCV data in chunks using yfinance threaded batching."""
+    data_map: dict[str, pd.DataFrame] = {}
+    unique_tickers = list(dict.fromkeys(tickers))
+    for i in range(0, len(unique_tickers), chunk_size):
+        chunk = unique_tickers[i:i + chunk_size]
+        single = len(chunk) == 1
+        try:
+            raw = yf.download(
+                chunk if not single else chunk[0],
+                period=period,
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                progress=False,
+                threads=True,
+            )
+        except Exception as e:
+            print(f"Batch download failed for chunk {i // chunk_size + 1} ({e}).")
+            continue
+
+        for ticker in chunk:
+            df = _extract_ticker_df(raw, ticker, single_ticker=single)
+            if not df.empty:
+                data_map[ticker] = df
+    return data_map
+
+
+def fetch_ohlc_batch(
+    watchlist: dict[str, list[str]],
+    period: str = "2y",
+    chunk_size: int = BATCH_SIZE,
+) -> dict[str, tuple[str | None, pd.DataFrame]]:
+    """Batch-fetch daily OHLCV for all stocks with .NS -> .BO fallback."""
+    primary_tickers = [cands[0] for cands in watchlist.values() if cands]
+    print(f"Downloading {len(primary_tickers)} primary tickers in chunks of {chunk_size}...")
+    fetched = _batch_download(primary_tickers, period=period, chunk_size=chunk_size)
+
+    # Collect secondary (.BO) fallbacks for any stock whose primary ticker returned no data
+    missing_secondaries: list[str] = []
+    for cands in watchlist.values():
+        if len(cands) > 1 and cands[0] not in fetched:
+            missing_secondaries.extend(cands[1:])
+
+    if missing_secondaries:
+        print(f"Retrying {len(missing_secondaries)} fallback tickers...")
+        fetched.update(_batch_download(missing_secondaries, period=period, chunk_size=chunk_size))
+
+    results: dict[str, tuple[str | None, pd.DataFrame]] = {}
+    for name, cands in watchlist.items():
+        matched_ticker: str | None = None
+        matched_df = pd.DataFrame()
+        for ticker in cands:
+            if ticker in fetched:
+                matched_ticker = ticker
+                matched_df = fetched[ticker]
+                break
+        results[name] = (matched_ticker, matched_df)
+    return results
 
 
 def compute_supertrend(df: pd.DataFrame, period: int = 10, factor: float = 3.5) -> pd.DataFrame:
@@ -101,10 +225,9 @@ def compute_supertrend(df: pd.DataFrame, period: int = 10, factor: float = 3.5) 
     return out
 
 
-def evaluate_stock(name: str, candidates: list[str]) -> dict:
-    ticker, df = fetch_ohlc(candidates)
+def evaluate_stock(name: str, ticker: str | None, df: pd.DataFrame, fallback_ticker: str) -> dict:
     if ticker is None or df.empty:
-        return {"name": name, "ticker": candidates[0], "status": "DATA_ERROR", "signal": None}
+        return {"name": name, "ticker": fallback_ticker, "status": "DATA_ERROR", "signal": None}
 
     min_bars = SMA_SLOW_LEN + SLOPE_LOOKBACK + 2
     if len(df) < min_bars:
@@ -203,8 +326,12 @@ def main():
     ist = timezone(timedelta(hours=5, minutes=30))
     run_date = datetime.now(ist).strftime("%d %b %Y")
 
-    watchlist = load_watchlist()
-    results = [evaluate_stock(name, tickers) for name, tickers in watchlist.items()]
+    watchlist = load_nifty500_tickers()
+    ohlc_data = fetch_ohlc_batch(watchlist)
+    results = [
+        evaluate_stock(name, ohlc_data[name][0], ohlc_data[name][1], cands[0])
+        for name, cands in watchlist.items()
+    ]
     fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
     fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
 
