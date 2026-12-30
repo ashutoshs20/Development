@@ -2,7 +2,7 @@ import io
 import json
 import os
 import smtplib
-import urllib.request
+import time
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -296,7 +296,32 @@ def send_email(subject: str, body_text: str) -> bool:
     return True
 
 
-def send_telegram(subject: str, body_text: str) -> bool:
+def _chunk_text(text: str, limit: int = 3900) -> list[str]:
+    """Split text cleanly on line boundaries so each chunk stays under Telegram's 4096-char limit."""
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+
+    for line in text.splitlines(keepends=True):
+        if len(line) > limit:
+            if current:
+                chunks.append("".join(current))
+                current, current_len = [], 0
+            for i in range(0, len(line), limit):
+                chunks.append(line[i:i + limit])
+            continue
+        if current_len + len(line) > limit and current:
+            chunks.append("".join(current))
+            current, current_len = [], 0
+        current.append(line)
+        current_len += len(line)
+
+    if current:
+        chunks.append("".join(current))
+    return chunks
+
+
+def send_telegram(subject: str, body_text: str, max_retries: int = 3) -> bool:
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not (bot_token and chat_id):
@@ -305,20 +330,32 @@ def send_telegram(subject: str, body_text: str) -> bool:
 
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     full_text = f"{subject}\n\n{body_text}"
+    chunks = _chunk_text(full_text, limit=3900)
 
-    # Telegram enforces a 4096-character limit per message
-    chunks = [full_text[i:i + 4000] for i in range(0, len(full_text), 4000)]
-    for chunk in chunks:
-        payload = json.dumps({"chat_id": chat_id, "text": chunk}).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            if resp.status != 200:
-                raise RuntimeError(f"Telegram API returned status {resp.status}")
+    with requests.Session() as session:
+        for idx, chunk in enumerate(chunks):
+            payload = {"chat_id": chat_id, "text": chunk}
+            last_err: Exception | None = None
+            for attempt in range(1, max_retries + 1):
+                try:
+                    resp = session.post(url, json=payload, timeout=20)
+                    if resp.status_code == 429:
+                        retry_after = resp.json().get("parameters", {}).get("retry_after", 2 * attempt)
+                        time.sleep(retry_after)
+                        continue
+                    resp.raise_for_status()
+                    last_err = None
+                    break
+                except Exception as e:
+                    last_err = e
+                    if attempt < max_retries:
+                        wait = 2 ** attempt
+                        print(f"Telegram send attempt {attempt} failed ({e}). Retrying in {wait}s...")
+                        time.sleep(wait)
+            if last_err is not None:
+                raise RuntimeError(f"Telegram API failed after {max_retries} attempts: {last_err}") from last_err
+            if idx < len(chunks) - 1:
+                time.sleep(1.0)
     return True
 
 
@@ -335,37 +372,57 @@ def main():
     fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
     fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
 
-    lines = [f"200 DMA + Supertrend (10, 3.5) Daily Scan — {run_date}\n"]
+    signal_lines = [f"200 DMA + Supertrend (10, 3.5) Daily Scan — {run_date}\n"]
 
     if fresh_buys:
-        lines.append("=== FRESH BUY SIGNALS ===")
+        signal_lines.append("=== FRESH BUY SIGNALS ===")
         for r in fresh_buys:
-            lines.append(
+            signal_lines.append(
                 f"BUY  | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
                 f"| 200 DMA: Rs {r['sma200']} ({r['dist_200_pct']:+.1f}%) | ST: Rs {r['st_val']}"
             )
-        lines.append("")
+        signal_lines.append("")
 
     if fresh_exits:
-        lines.append("=== FRESH EXIT SIGNALS ===")
+        signal_lines.append("=== FRESH EXIT SIGNALS ===")
         for r in fresh_exits:
-            lines.append(
+            signal_lines.append(
                 f"{r['signal']} | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
                 f"| 200 DMA: Rs {r['sma200']} | ST: Rs {r['st_val']}"
             )
-        lines.append("")
+        signal_lines.append("")
 
-    lines.append("=== FULL WATCHLIST STATUS ===")
+    if not fresh_buys and not fresh_exits:
+        signal_lines.append("No fresh BUY/EXIT signals today.\n")
+
+    # Summary counts for compact Telegram alert (full 500-stock table goes to email & logs)
+    uptrend_count = sum(1 for r in results if r["status"] == "IN UPTREND")
+    st_bull_count = sum(1 for r in results if r["status"] == "ST BULL / MACRO OFF")
+    bearish_count = sum(1 for r in results if r["status"] == "BEARISH / CASH")
+    ipo_count = sum(1 for r in results if r["status"].startswith("RECENT_IPO"))
+    err_count = sum(1 for r in results if r["status"] == "DATA_ERROR")
+
+    telegram_lines = list(signal_lines)
+    telegram_lines.append("=== MARKET BREADTH SUMMARY ===")
+    telegram_lines.append(
+        f"Total: {len(results)} | IN UPTREND: {uptrend_count} | "
+        f"ST BULL/MACRO OFF: {st_bull_count} | BEARISH/CASH: {bearish_count} | "
+        f"RECENT IPO: {ipo_count} | DATA ERROR: {err_count}"
+    )
+    telegram_report = "\n".join(telegram_lines)
+
+    full_lines = list(signal_lines)
+    full_lines.append("=== FULL WATCHLIST STATUS ===")
     for r in results:
         if "sma200" in r:
-            lines.append(
+            full_lines.append(
                 f"{r['name']:30s} | {r['ticker']:14s} | Rs {r['close']:8.2f} "
                 f"| 200D: {r['dist_200_pct']:+5.1f}% | {r['status']}"
             )
         else:
-            lines.append(f"{r['name']:30s} | {r['ticker']:14s} | {r['status']}")
+            full_lines.append(f"{r['name']:30s} | {r['ticker']:14s} | {r['status']}")
 
-    report = "\n".join(lines)
+    report = "\n".join(full_lines)
     print(report)
 
     if fresh_buys or fresh_exits or SEND_DAILY_SUMMARY:
@@ -373,7 +430,7 @@ def main():
         subject = f"[Stock Alert] {tag} — {run_date}"
         if send_email(subject, report):
             print("\nEmail sent successfully.")
-        if send_telegram(subject, report):
+        if send_telegram(subject, telegram_report):
             print("Telegram alert sent successfully.")
     else:
         print("\nNo fresh signals today. Skipping notifications.")
