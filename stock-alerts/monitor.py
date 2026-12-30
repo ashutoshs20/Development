@@ -13,11 +13,19 @@ import pandas as pd
 import requests
 import yfinance as yf
 
-# --- Strategy Parameters: Daily Supertrend (10, 3.0) filtered by Weekly Supertrend (10, 3.0) ---
-ST_ATR_LEN = 10
-ST_FACTOR = 3.0
+# --- Strategy 1: Daily Supertrend (10, 3.0) filtered by Weekly Supertrend (10, 3.0) ---
+MTF_ST_ATR_LEN = 10
+MTF_ST_FACTOR = 3.0
 MIN_DAILY_BARS = 100   # Minimum daily bars so weekly ATR(10) has enough warmup (~20+ weeks)
 MIN_WEEKLY_BARS = 20
+
+# --- Strategy 2: 200 DMA + Supertrend (10, 3.5) ---
+DMA_ST_ATR_LEN = 10
+DMA_ST_FACTOR = 3.5
+SMA_SLOW_LEN = 200
+SLOPE_LOOKBACK = 20
+EXIT_BUF_PCT = 3.0
+CONFIRM_BARS = 3
 
 SEND_DAILY_SUMMARY = os.getenv("SEND_DAILY_SUMMARY", "false").lower() == "true"
 WATCHLIST_PATH = Path(__file__).resolve().parent / "watchlist.json"
@@ -66,7 +74,11 @@ def load_nifty500_tickers(fallback_path: Path = WATCHLIST_PATH) -> dict[str, lis
             seen_symbols.add(sym)
 
             raw_name = row.get("Company Name") if has_company else None
-            name = str(raw_name).strip() if raw_name is not None and not pd.isna(raw_name) and str(raw_name).strip() else sym
+            name = (
+                str(raw_name).strip()
+                if raw_name is not None and not pd.isna(raw_name) and str(raw_name).strip()
+                else sym
+            )
             watchlist[name] = [f"{sym}.NS", f"{sym}.BO"]
 
         if len(watchlist) >= 490:
@@ -239,7 +251,8 @@ def resample_weekly(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def evaluate_stock(name: str, ticker: str | None, df: pd.DataFrame, fallback_ticker: str) -> dict:
+def evaluate_mtf_supertrend(name: str, ticker: str | None, df: pd.DataFrame, fallback_ticker: str) -> dict:
+    """Strategy 1: Daily Supertrend (10, 3) filtered by Weekly Supertrend (10, 3)."""
     if ticker is None or df.empty:
         return {"name": name, "ticker": fallback_ticker, "status": "DATA_ERROR", "signal": None}
 
@@ -264,13 +277,10 @@ def evaluate_stock(name: str, ticker: str | None, df: pd.DataFrame, fallback_tic
             "signal": None,
         }
 
-    daily_st = compute_supertrend(df, ST_ATR_LEN, ST_FACTOR)
-    weekly_st = compute_supertrend(weekly_df, ST_ATR_LEN, ST_FACTOR)
+    daily_st = compute_supertrend(df, MTF_ST_ATR_LEN, MTF_ST_FACTOR)
+    weekly_st = compute_supertrend(weekly_df, MTF_ST_ATR_LEN, MTF_ST_FACTOR)
 
-    # Align weekly trend onto daily bars using the latest known weekly bar on/before each day.
-    # For the current in-progress week, W-FRI carries the live week-to-date Supertrend reading.
     weekly_aligned = weekly_st[["ST_Dir", "ST_Value"]].copy()
-    # Map each daily bar to its week-ending Friday period label
     week_labels = df.index + pd.to_timedelta((4 - df.index.weekday) % 7, unit="D")
     daily_st["W_ST_Dir"] = weekly_aligned["ST_Dir"].reindex(week_labels).ffill().to_numpy()
     daily_st["W_ST_Value"] = weekly_aligned["ST_Value"].reindex(week_labels).ffill().to_numpy()
@@ -280,8 +290,6 @@ def evaluate_stock(name: str, ticker: str | None, df: pd.DataFrame, fallback_tic
     curr = daily_st.iloc[-1]
     prev = daily_st.iloc[-2]
 
-    # Entry: both Daily & Weekly ST(10,3) green (transition from not-both-green)
-    # Exit: Daily ST(10,3) turns red (stop hit / trailing ST flip)
     signal = None
     if curr["BuyState"] and not prev["BuyState"]:
         signal = "FRESH BUY"
@@ -312,6 +320,64 @@ def evaluate_stock(name: str, ticker: str | None, df: pd.DataFrame, fallback_tic
         "weekly_st": round(w_st_val, 2),
         "weekly_dir": "GREEN" if int(curr["W_ST_Dir"]) == 1 else "RED",
         "stop_dist_pct": round(stop_dist_pct, 1),
+        "status": status,
+        "signal": signal,
+    }
+
+
+def evaluate_dma_supertrend(name: str, ticker: str | None, df: pd.DataFrame, fallback_ticker: str) -> dict:
+    """Strategy 2: 200 DMA + Supertrend (10, 3.5) with 20-bar slope and 3-day 3%-buffer exit floor."""
+    if ticker is None or df.empty:
+        return {"name": name, "ticker": fallback_ticker, "status": "DATA_ERROR", "signal": None}
+
+    min_bars = SMA_SLOW_LEN + SLOPE_LOOKBACK + 2
+    if len(df) < min_bars:
+        last_close = df["Close"].iloc[-1]
+        return {
+            "name": name,
+            "ticker": ticker,
+            "close": round(float(last_close), 2),
+            "status": f"RECENT_IPO ({len(df)}/{min_bars} bars)",
+            "signal": None,
+        }
+
+    st_df = compute_supertrend(df, DMA_ST_ATR_LEN, DMA_ST_FACTOR)
+    st_df["SMA200"] = st_df["Close"].rolling(SMA_SLOW_LEN).mean()
+    st_df["ExitFloor"] = st_df["SMA200"] * (1.0 - EXIT_BUF_PCT / 100.0)
+    st_df["MacroOK"] = (st_df["Close"] > st_df["SMA200"]) & (
+        st_df["SMA200"] > st_df["SMA200"].shift(SLOPE_LOOKBACK)
+    )
+    st_df["BuyState"] = (st_df["ST_Dir"] == 1) & st_df["MacroOK"]
+
+    below_floor = (st_df["Close"] < st_df["ExitFloor"]).astype(int)
+    consec_below = below_floor.groupby((below_floor != below_floor.shift()).cumsum()).cumsum()
+    st_df["FloorBroken"] = consec_below >= CONFIRM_BARS
+
+    curr = st_df.iloc[-1]
+    prev = st_df.iloc[-2]
+
+    signal = None
+    if curr["BuyState"] and not prev["BuyState"]:
+        signal = "FRESH BUY"
+    elif curr["ST_Dir"] == -1 and prev["ST_Dir"] == 1:
+        signal = "EXIT (ST Flip)"
+    elif curr["FloorBroken"] and not prev["FloorBroken"]:
+        signal = "EXIT (200 DMA Broken)"
+
+    status = (
+        "IN UPTREND"
+        if curr["BuyState"]
+        else ("ST BULL / MACRO OFF" if curr["ST_Dir"] == 1 else "BEARISH / CASH")
+    )
+
+    return {
+        "name": name,
+        "ticker": ticker,
+        "date": st_df.index[-1].strftime("%Y-%m-%d"),
+        "close": round(float(curr["Close"]), 2),
+        "sma200": round(float(curr["SMA200"]), 2),
+        "st_val": round(float(curr["ST_Value"]), 2),
+        "dist_200_pct": round(((float(curr["Close"]) / float(curr["SMA200"])) - 1) * 100, 1),
         "status": status,
         "signal": signal,
     }
@@ -400,21 +466,11 @@ def send_telegram(subject: str, body_text: str, max_retries: int = 3) -> bool:
     return True
 
 
-def main():
-    ist = timezone(timedelta(hours=5, minutes=30))
-    run_date = datetime.now(ist).strftime("%d %b %Y")
-
-    watchlist = load_nifty500_tickers()
-    ohlc_data = fetch_ohlc_batch(watchlist)
-    results = [
-        evaluate_stock(name, ohlc_data[name][0], ohlc_data[name][1], cands[0])
-        for name, cands in watchlist.items()
-    ]
+def build_mtf_sections(results: list[dict], run_date: str) -> tuple[list[str], list[str], list[dict], list[dict]]:
     fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
     fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
 
-    signal_lines = [f"Daily ST (10, 3) + Weekly ST (10, 3) Scan — {run_date}\n"]
-
+    signal_lines = [f"[1] Daily ST (10, 3) + Weekly ST (10, 3) Scan — {run_date}\n"]
     if fresh_buys:
         signal_lines.append("=== FRESH BUY SIGNALS (DAILY + WEEKLY GREEN) ===")
         for r in fresh_buys:
@@ -445,16 +501,15 @@ def main():
     err_count = sum(1 for r in results if r["status"] == "DATA_ERROR")
 
     telegram_lines = list(signal_lines)
-    telegram_lines.append("=== MARKET BREADTH SUMMARY ===")
+    telegram_lines.append("=== MTF ST MARKET BREADTH ===")
     telegram_lines.append(
         f"Total: {len(results)} | D+W GREEN: {buy_zone_count} | "
         f"D GREEN/W RED: {d_only_count} | D RED/W GREEN: {w_only_count} | "
         f"D+W RED: {both_red_count} | RECENT IPO: {ipo_count} | DATA ERROR: {err_count}"
     )
-    telegram_report = "\n".join(telegram_lines)
 
     full_lines = list(signal_lines)
-    full_lines.append("=== FULL WATCHLIST STATUS ===")
+    full_lines.append("=== MTF ST FULL WATCHLIST STATUS ===")
     for r in results:
         if "daily_st" in r:
             full_lines.append(
@@ -465,11 +520,94 @@ def main():
         else:
             full_lines.append(f"{r['name']:30s} | {r['ticker']:14s} | {r['status']}")
 
-    report = "\n".join(full_lines)
+    return telegram_lines, full_lines, fresh_buys, fresh_exits
+
+
+def build_dma_sections(results: list[dict], run_date: str) -> tuple[list[str], list[str], list[dict], list[dict]]:
+    fresh_buys = [r for r in results if r["signal"] == "FRESH BUY"]
+    fresh_exits = [r for r in results if r["signal"] and r["signal"].startswith("EXIT")]
+
+    signal_lines = [f"[2] 200 DMA + Supertrend (10, 3.5) Daily Scan — {run_date}\n"]
+    if fresh_buys:
+        signal_lines.append("=== FRESH BUY SIGNALS (200 DMA + ST) ===")
+        for r in fresh_buys:
+            signal_lines.append(
+                f"BUY  | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
+                f"| 200 DMA: Rs {r['sma200']} ({r['dist_200_pct']:+.1f}%) | ST: Rs {r['st_val']}"
+            )
+        signal_lines.append("")
+
+    if fresh_exits:
+        signal_lines.append("=== FRESH EXIT SIGNALS (200 DMA + ST) ===")
+        for r in fresh_exits:
+            signal_lines.append(
+                f"{r['signal']} | {r['name']} ({r['ticker']}) | Close: Rs {r['close']} "
+                f"| 200 DMA: Rs {r['sma200']} | ST: Rs {r['st_val']}"
+            )
+        signal_lines.append("")
+
+    if not fresh_buys and not fresh_exits:
+        signal_lines.append("No fresh BUY/EXIT signals today.\n")
+
+    uptrend_count = sum(1 for r in results if r["status"] == "IN UPTREND")
+    st_bull_count = sum(1 for r in results if r["status"] == "ST BULL / MACRO OFF")
+    bearish_count = sum(1 for r in results if r["status"] == "BEARISH / CASH")
+    ipo_count = sum(1 for r in results if r["status"].startswith("RECENT_IPO"))
+    err_count = sum(1 for r in results if r["status"] == "DATA_ERROR")
+
+    telegram_lines = list(signal_lines)
+    telegram_lines.append("=== 200 DMA + ST MARKET BREADTH ===")
+    telegram_lines.append(
+        f"Total: {len(results)} | IN UPTREND: {uptrend_count} | "
+        f"ST BULL/MACRO OFF: {st_bull_count} | BEARISH/CASH: {bearish_count} | "
+        f"RECENT IPO: {ipo_count} | DATA ERROR: {err_count}"
+    )
+
+    full_lines = list(signal_lines)
+    full_lines.append("=== 200 DMA + ST FULL WATCHLIST STATUS ===")
+    for r in results:
+        if "sma200" in r:
+            full_lines.append(
+                f"{r['name']:30s} | {r['ticker']:14s} | Rs {r['close']:8.2f} "
+                f"| 200D: {r['dist_200_pct']:+5.1f}% | {r['status']}"
+            )
+        else:
+            full_lines.append(f"{r['name']:30s} | {r['ticker']:14s} | {r['status']}")
+
+    return telegram_lines, full_lines, fresh_buys, fresh_exits
+
+
+def main():
+    ist = timezone(timedelta(hours=5, minutes=30))
+    run_date = datetime.now(ist).strftime("%d %b %Y")
+
+    watchlist = load_nifty500_tickers()
+    ohlc_data = fetch_ohlc_batch(watchlist)
+
+    mtf_results = [
+        evaluate_mtf_supertrend(name, ohlc_data[name][0], ohlc_data[name][1], cands[0])
+        for name, cands in watchlist.items()
+    ]
+    dma_results = [
+        evaluate_dma_supertrend(name, ohlc_data[name][0], ohlc_data[name][1], cands[0])
+        for name, cands in watchlist.items()
+    ]
+
+    mtf_tg, mtf_full, mtf_buys, mtf_exits = build_mtf_sections(mtf_results, run_date)
+    dma_tg, dma_full, dma_buys, dma_exits = build_dma_sections(dma_results, run_date)
+
+    separator = "\n\n" + ("=" * 60) + "\n\n"
+    telegram_report = "\n".join(mtf_tg) + separator + "\n".join(dma_tg)
+    report = "\n".join(mtf_full) + separator + "\n".join(dma_full)
     print(report)
 
-    if fresh_buys or fresh_exits or SEND_DAILY_SUMMARY:
-        tag = f"{len(fresh_buys)} BUY, {len(fresh_exits)} EXIT" if (fresh_buys or fresh_exits) else "Daily Summary"
+    has_signals = bool(mtf_buys or mtf_exits or dma_buys or dma_exits)
+    if has_signals or SEND_DAILY_SUMMARY:
+        tag = (
+            f"MTF {len(mtf_buys)}B/{len(mtf_exits)}E | 200DMA {len(dma_buys)}B/{len(dma_exits)}E"
+            if has_signals
+            else "Daily Summary"
+        )
         subject = f"[Stock Alert] {tag} — {run_date}"
         if send_email(subject, report):
             print("\nEmail sent successfully.")
