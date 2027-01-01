@@ -4,7 +4,6 @@ import math
 import smtplib
 import struct
 import wave
-from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import streamlit as st
@@ -17,45 +16,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# --- Closing Time Configuration (IST) ---
-# Override anytime in Streamlit Secrets with: CLOSING_TIME_IST = "YYYY-MM-DD HH:MM"
-IST = timezone(timedelta(hours=5, minutes=30))
-DEFAULT_CLOSING_STR = "2027-01-08 23:59"
-
-
-def get_closing_status():
-    """Returns (is_closed, closing_label, remaining_label) in IST."""
-    raw_closing = st.secrets.get("CLOSING_TIME_IST", DEFAULT_CLOSING_STR)
-    try:
-        closing_dt = datetime.strptime(str(raw_closing).strip(), "%Y-%m-%d %H:%M").replace(
-            tzinfo=IST
-        )
-    except ValueError:
-        closing_dt = datetime.strptime(DEFAULT_CLOSING_STR, "%Y-%m-%d %H:%M").replace(
-            tzinfo=IST
-        )
-
-    now_ist = datetime.now(IST)
-    closing_label = closing_dt.strftime("%b %d, %Y · %I:%M %p IST").replace(" 0", " ")
-    delta = closing_dt - now_ist
-
-    if delta.total_seconds() <= 0:
-        return True, closing_label, "Closed"
-
-    total_minutes = int(delta.total_seconds() // 60)
-    days, rem_min = divmod(total_minutes, 1440)
-    hours, minutes = divmod(rem_min, 60)
-
-    if days > 0:
-        remaining = f"{days}d {hours}h left"
-    elif hours > 0:
-        remaining = f"{hours}h {minutes}m left"
-    else:
-        remaining = f"{max(1, minutes)}m left"
-
-    return False, closing_label, remaining
-
-
 # --- Session State Defaults ---
 if "selection" not in st.session_state:
     st.session_state.selection = "Maybe"
@@ -67,43 +27,96 @@ if "submitted_suboption" not in st.session_state:
     st.session_state.submitted_suboption = None
 
 
-# --- Built-in Ambient Background Music (No external URLs needed) ---
+# --- Built-in "Closing Time" Inspired Ambient Hymn (No external URLs needed) ---
 @st.cache_data(show_spinner=False)
-def generate_ambient_music_b64():
-    """Synthesizes a soft, seamless 12-second ambient chord loop (Fmaj7 - Em7 - Dm7 - Cmaj7)."""
+def generate_closing_time_hymn_b64():
+    """
+    Synthesizes a warm, slow-tempo 16-second instrumental hymn loop
+    inspired by the nostalgic G - D - Am - C feel of 'Closing Time'.
+    Combines a soft sustained organ/pad bed with a gentle melodic chime voice.
+    """
     sample_rate = 16000
-    chord_duration = 3.0
-    chords = [
-        [174.61, 220.00, 261.63, 329.63],  # Fmaj7
-        [164.81, 196.00, 246.94, 293.66],  # Em7
-        [146.83, 174.61, 220.00, 261.63],  # Dm7
-        [130.81, 164.81, 196.00, 246.94],  # Cmaj7
+    bar_duration = 4.0
+
+    # Each bar: (pad chord frequencies, list of (start_frac, end_frac, melody_freq))
+    bars = [
+        # Bar 1: G major — warm opening
+        (
+            [98.00, 196.00, 246.94, 293.66],
+            [(0.00, 0.50, 493.88), (0.50, 0.78, 440.00), (0.78, 1.00, 392.00)],
+        ),
+        # Bar 2: D major — uplifting bittersweet turn
+        (
+            [73.42, 146.83, 220.00, 369.99],
+            [(0.00, 0.48, 369.99), (0.48, 0.75, 392.00), (0.75, 1.00, 440.00)],
+        ),
+        # Bar 3: A minor — reflective softness
+        (
+            [110.00, 220.00, 261.63, 329.63],
+            [(0.00, 0.52, 392.00), (0.52, 1.00, 329.63)],
+        ),
+        # Bar 4: C major — gentle resolution back to G
+        (
+            [65.41, 130.81, 196.00, 261.63],
+            [(0.00, 0.50, 329.63), (0.50, 0.78, 293.66), (0.78, 1.00, 329.63)],
+        ),
     ]
 
     frames = bytearray()
-    n_chord_samples = int(sample_rate * chord_duration)
+    n_bar_samples = int(sample_rate * bar_duration)
+    total_samples = n_bar_samples * len(bars)
 
-    for chord in chords:
-        for i in range(n_chord_samples):
-            t = i / sample_rate
-            # Smooth attack & release envelope for click-free looping
-            env = math.sin(math.pi * (i / n_chord_samples)) ** 0.7
-            # Subtle breathing tremolo
-            lfo = 0.88 + 0.12 * math.sin(2.0 * math.pi * 0.35 * t)
+    global_idx = 0
+    for chord, melody_notes in bars:
+        for i in range(n_bar_samples):
+            t = global_idx / sample_rate
+            pos = i / n_bar_samples
 
-            val = 0.0
+            # Soft cross-breathing bar envelope (keeps loop continuous)
+            bar_env = 0.82 + 0.18 * math.sin(math.pi * pos)
+            # Subtle slow chorus/tremolo for hymn warmth
+            lfo = 0.90 + 0.10 * math.sin(2.0 * math.pi * 0.28 * t)
+
+            # Organ / ambient pad bed
+            pad_val = 0.0
             for idx, freq in enumerate(chord):
-                # Warm fundamental + gentle 2nd harmonic
-                weight = 1.0 if idx < 2 else 0.72
+                weight = 0.95 if idx == 0 else 0.72
+                # Warm organ blend with slight chorus detune
                 tone = (
-                    0.82 * math.sin(2.0 * math.pi * freq * t)
-                    + 0.18 * math.sin(2.0 * math.pi * (freq * 2.0) * t)
+                    0.72 * math.sin(2.0 * math.pi * freq * t)
+                    + 0.18 * math.sin(2.0 * math.pi * (freq * 1.0025) * t)
+                    + 0.10 * math.sin(2.0 * math.pi * (freq * 2.0) * t)
                 )
-                val += weight * tone
+                pad_val += weight * tone
+            pad_sample = (pad_val / len(chord)) * bar_env * lfo * 0.22
 
-            sample = val / len(chord) * env * lfo * 0.28
-            int_sample = max(-32767, min(32767, int(sample * 32767)))
+            # Gentle hymn melody voice on top
+            mel_sample = 0.0
+            for start_f, end_f, m_freq in melody_notes:
+                if start_f <= pos < end_f:
+                    local_pos = (pos - start_f) / (end_f - start_f)
+                    # Smooth bell/piano-like decay with soft attack
+                    attack = min(1.0, local_pos / 0.08)
+                    decay = math.exp(-2.6 * local_pos)
+                    m_env = attack * decay
+                    mel_sample = (
+                        0.80 * math.sin(2.0 * math.pi * m_freq * t)
+                        + 0.20 * math.sin(2.0 * math.pi * (m_freq * 2.0) * t)
+                    ) * m_env * 0.14
+                    break
+
+            # Gentle master fade at very start/end of full loop for click-free repeat
+            loop_fade = 1.0
+            fade_len = int(sample_rate * 0.08)
+            if global_idx < fade_len:
+                loop_fade = global_idx / fade_len
+            elif global_idx > total_samples - fade_len:
+                loop_fade = (total_samples - global_idx) / fade_len
+
+            mixed = (pad_sample + mel_sample) * loop_fade
+            int_sample = max(-32767, min(32767, int(mixed * 32767)))
             frames.extend(struct.pack("<h", int_sample))
+            global_idx += 1
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -147,35 +160,12 @@ st.markdown(
         margin-top: 0.25rem;
     }
 
-    /* Closing countdown badge */
-    .closing-pill {
-        display: flex;
-        justify-content: center;
-        margin: -0.35rem 0 1.25rem 0;
-    }
-    .closing-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        padding: 0.38rem 0.9rem;
-        border-radius: 999px;
-        font-size: 0.79rem;
-        font-weight: 600;
-        background: rgba(255, 255, 255, 0.85);
-        border: 1px solid #cbd5e1;
-        color: #334155;
-        backdrop-filter: blur(8px);
-    }
-    .closing-badge strong {
-        color: #4f46e5;
-    }
-
     /* Step progress pills */
     .step-bar {
         display: flex;
         justify-content: center;
         gap: 0.6rem;
-        margin: 0.75rem 0 1rem 0;
+        margin: 0.85rem 0 1.35rem 0;
         flex-wrap: wrap;
     }
     .step-pill {
@@ -337,8 +327,8 @@ st.markdown(
         gap: 0.45rem;
     }
 
-    /* Sent & Closed cards */
-    .sent-card, .closed-card {
+    /* Sent confirmation card */
+    .sent-card {
         background: rgba(255, 255, 255, 0.95);
         border: 1px solid #bbf7d0;
         border-radius: 22px;
@@ -347,10 +337,6 @@ st.markdown(
         box-shadow: 0 18px 45px -20px rgba(22, 163, 74, 0.18);
         margin-top: 0.75rem;
         margin-bottom: 1.5rem;
-    }
-    .closed-card {
-        border-color: #cbd5e1;
-        box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.12);
     }
     .sent-icon {
         font-size: 2.6rem;
@@ -362,9 +348,6 @@ st.markdown(
         font-weight: 600;
         color: #065f46;
         margin-bottom: 0.5rem;
-    }
-    .closed-card .sent-title {
-        color: #0f172a;
     }
     .sent-copy {
         color: #475569;
@@ -508,30 +491,26 @@ OPTION_CONFIG = {
 }
 
 
-# --- Ambient Background Music Control (ON by default) ---
-music_col_l, music_col_r = st.columns([3, 1.35])
+# --- Ambient Hymn Player ("Closing Time" inspired, ON by default) ---
+music_col_l, music_col_r = st.columns([2.6, 1.8])
 with music_col_l:
     st.markdown(
-        '<div class="music-hint">🎧 Calm ambient music is on by default — if your browser pauses it, tap play once.</div>',
+        '<div class="music-hint">🎧 <strong>Closing Time</strong> · Ambient instrumental hymn (tap play once if paused by your browser)</div>',
         unsafe_allow_html=True,
     )
 with music_col_r:
-    play_music = st.toggle("🎵 Soft music", value=True)
+    play_music = st.toggle("🎵 Closing Time", value=True)
 
 if play_music:
-    audio_b64 = generate_ambient_music_b64()
+    audio_b64 = generate_closing_time_hymn_b64()
     st.markdown(
         f"""
-        <audio autoplay loop controls style="width: 100%; height: 34px; margin-top: 0.25rem; border-radius: 999px; opacity: 0.9;">
+        <audio autoplay loop controls style="width: 100%; height: 34px; margin-top: 0.25rem; border-radius: 999px; opacity: 0.92;">
             <source src="data:audio/wav;base64,{audio_b64}" type="audio/wav">
         </audio>
         """,
         unsafe_allow_html=True,
     )
-
-
-# --- Check Closing Time ---
-is_closed, closing_label, remaining_label = get_closing_status()
 
 
 # --- Modal Dialog ---
@@ -577,22 +556,7 @@ def submission_modal(selected_value, feedback, prefilled_note=""):
 
 
 # --- Main App Flow ---
-if is_closed:
-    st.markdown(
-        f"""
-        <div class="closed-card">
-            <div class="sent-icon">⏳</div>
-            <div class="sent-title">This page is now closed</div>
-            <p class="sent-copy">
-                The window to submit a response closed on <strong>{closing_label}</strong>.
-                Thank you for stopping by — wishing you all the best!
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-elif st.session_state.submitted:
+if st.session_state.submitted:
     st.markdown(
         """
         <div class="step-bar">
@@ -637,14 +601,6 @@ else:
             <span class="step-pill done">✓ 1. Question</span>
             <span class="step-pill active">2. Choose & share</span>
             <span class="step-pill">3. Send</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        f"""
-        <div class="closing-pill">
-            <span class="closing-badge">⏳ Closes {closing_label} · <strong>{remaining_label}</strong></span>
         </div>
         """,
         unsafe_allow_html=True,
