@@ -153,19 +153,12 @@ st.markdown(
         padding-bottom: 3rem !important;
     }
 
-    /* Music bar */
-    .music-hint {
-        font-size: 0.78rem;
-        color: #64748b;
-        margin-top: 0.25rem;
-    }
-
     /* Step progress pills */
     .step-bar {
         display: flex;
         justify-content: center;
         gap: 0.6rem;
-        margin: 0.85rem 0 1.35rem 0;
+        margin: 0.5rem 0 1.35rem 0;
         flex-wrap: wrap;
     }
     .step-pill {
@@ -491,21 +484,16 @@ OPTION_CONFIG = {
 }
 
 
-# --- Ambient Hymn Player ("Closing Time" inspired, ON by default) ---
-music_col_l, music_col_r = st.columns([2.6, 1.8])
-with music_col_l:
-    st.markdown(
-        '<div class="music-hint">🎧 <strong>Closing Time</strong> · Ambient instrumental hymn (tap play once if paused by your browser)</div>',
-        unsafe_allow_html=True,
-    )
-with music_col_r:
-    play_music = st.toggle("🎵 Closing Time", value=True)
+# --- Ambient Music Toggle ONLY (hidden looping player, ON by default) ---
+_, music_toggle_col = st.columns([3.5, 1.1])
+with music_toggle_col:
+    play_music = st.toggle("🎵 Music", value=True)
 
 if play_music:
     audio_b64 = generate_closing_time_hymn_b64()
     st.markdown(
         f"""
-        <audio autoplay loop controls style="width: 100%; height: 34px; margin-top: 0.25rem; border-radius: 999px; opacity: 0.92;">
+        <audio autoplay loop style="display: none;">
             <source src="data:audio/wav;base64,{audio_b64}" type="audio/wav">
         </audio>
         """,
