@@ -49,7 +49,9 @@ st.markdown(
 
 
 # --- Helper: Email Dispatcher ---
-def send_notification_email(response_choice, extra_feedback, secret_code):
+def send_notification_email(
+    response_choice, extra_feedback, secret_code="", user_note=""
+):
     """Sends an automated email notification using SMTP settings stored in st.secrets."""
     try:
         smtp_server = st.secrets["SMTP_SERVER"]
@@ -64,12 +66,13 @@ def send_notification_email(response_choice, extra_feedback, secret_code):
         msg["Subject"] = f"New Response Received: {response_choice}"
 
         body = f"""
-        Someone just submitted your response form!
+Someone just submitted your response form!
 
-        • Selection: {response_choice}
-        • Feedback / Reason: {extra_feedback or 'None provided'}
-        • Verification / Secret Code: {secret_code or 'None entered'}
-        """
+• Selection: {response_choice}
+• Feedback / Reason: {extra_feedback or 'None provided'}
+• Note / Message: {user_note or 'None provided'}
+• Verification / Secret Code: {secret_code or 'None entered'}
+""".strip()
         msg.attach(MIMEText(body, "plain"))
 
         with smtplib.SMTP(smtp_server, smtp_port) as server:
@@ -105,7 +108,7 @@ selection = st.select_slider(
 # Store reason if "No" is selected
 no_reason_selected = None
 
-# --- Dynamic Dynamic Response Display ---
+# --- Dynamic Response Display ---
 if selection == "Yes":
     st.markdown(
         """
@@ -159,27 +162,30 @@ st.divider()
 
 @st.dialog("Complete Submission")
 def submission_modal(selected_value, feedback):
-    st.write("Enter your verification or passkey code below to submit:")
+    st.write("Optionally add a note or passcode below, then click submit:")
+    user_note = st.text_area(
+        "Message / Note (optional)",
+        placeholder="Anything you'd like to add...",
+        height=100,
+    )
     entered_code = st.text_input(
-        "Passcode / Secret Code",
+        "Passcode / Secret Code (optional)",
         type="password",
         placeholder="e.g., COFFEE2026",
     )
 
     if st.button("Confirm & Send", type="primary", use_container_width=True):
-        if not entered_code.strip():
-            st.error("Please enter a valid code before submitting.")
+        with st.spinner("Submitting your answer..."):
+            success, msg = send_notification_email(
+                response_choice=selected_value,
+                extra_feedback=feedback,
+                secret_code=entered_code.strip(),
+                user_note=user_note.strip(),
+            )
+        if success:
+            st.success("Your answer has been sent! Thank you for sharing.")
         else:
-            with st.spinner("Submitting your answer..."):
-                success, msg = send_notification_email(
-                    response_choice=selected_value,
-                    extra_feedback=feedback,
-                    secret_code=entered_code,
-                )
-            if success:
-                st.success("Your answer has been sent! Thank you for sharing.")
-            else:
-                st.error(msg)
+            st.error(msg)
 
 
 if st.button(
