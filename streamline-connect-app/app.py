@@ -4,6 +4,7 @@ import math
 import smtplib
 import struct
 import wave
+from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import streamlit as st
@@ -15,6 +16,45 @@ st.set_page_config(
     layout="centered",
     initial_sidebar_state="collapsed",
 )
+
+# --- Closing Time Configuration (IST) ---
+# Override anytime in Streamlit Secrets with: CLOSING_TIME_IST = "YYYY-MM-DD HH:MM"
+IST = timezone(timedelta(hours=5, minutes=30))
+DEFAULT_CLOSING_STR = "2027-01-08 23:59"
+
+
+def get_closing_status():
+    """Returns (is_closed, closing_label, remaining_label) in IST."""
+    raw_closing = st.secrets.get("CLOSING_TIME_IST", DEFAULT_CLOSING_STR)
+    try:
+        closing_dt = datetime.strptime(str(raw_closing).strip(), "%Y-%m-%d %H:%M").replace(
+            tzinfo=IST
+        )
+    except ValueError:
+        closing_dt = datetime.strptime(DEFAULT_CLOSING_STR, "%Y-%m-%d %H:%M").replace(
+            tzinfo=IST
+        )
+
+    now_ist = datetime.now(IST)
+    closing_label = closing_dt.strftime("%b %d, %Y · %I:%M %p IST").replace(" 0", " ")
+    delta = closing_dt - now_ist
+
+    if delta.total_seconds() <= 0:
+        return True, closing_label, "Closed"
+
+    total_minutes = int(delta.total_seconds() // 60)
+    days, rem_min = divmod(total_minutes, 1440)
+    hours, minutes = divmod(rem_min, 60)
+
+    if days > 0:
+        remaining = f"{days}d {hours}h left"
+    elif hours > 0:
+        remaining = f"{hours}h {minutes}m left"
+    else:
+        remaining = f"{max(1, minutes)}m left"
+
+    return False, closing_label, remaining
+
 
 # --- Session State Defaults ---
 if "selection" not in st.session_state:
@@ -107,12 +147,35 @@ st.markdown(
         margin-top: 0.25rem;
     }
 
+    /* Closing countdown badge */
+    .closing-pill {
+        display: flex;
+        justify-content: center;
+        margin: -0.35rem 0 1.25rem 0;
+    }
+    .closing-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.38rem 0.9rem;
+        border-radius: 999px;
+        font-size: 0.79rem;
+        font-weight: 600;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #cbd5e1;
+        color: #334155;
+        backdrop-filter: blur(8px);
+    }
+    .closing-badge strong {
+        color: #4f46e5;
+    }
+
     /* Step progress pills */
     .step-bar {
         display: flex;
         justify-content: center;
         gap: 0.6rem;
-        margin: 0.75rem 0 1.35rem 0;
+        margin: 0.75rem 0 1rem 0;
         flex-wrap: wrap;
     }
     .step-pill {
@@ -274,16 +337,20 @@ st.markdown(
         gap: 0.45rem;
     }
 
-    /* Sent confirmation card */
-    .sent-card {
+    /* Sent & Closed cards */
+    .sent-card, .closed-card {
         background: rgba(255, 255, 255, 0.95);
         border: 1px solid #bbf7d0;
         border-radius: 22px;
         padding: 2.5rem 2rem;
         text-align: center;
         box-shadow: 0 18px 45px -20px rgba(22, 163, 74, 0.18);
-        margin-top: 0.5rem;
+        margin-top: 0.75rem;
         margin-bottom: 1.5rem;
+    }
+    .closed-card {
+        border-color: #cbd5e1;
+        box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.12);
     }
     .sent-icon {
         font-size: 2.6rem;
@@ -295,6 +362,9 @@ st.markdown(
         font-weight: 600;
         color: #065f46;
         margin-bottom: 0.5rem;
+    }
+    .closed-card .sent-title {
+        color: #0f172a;
     }
     .sent-copy {
         color: #475569;
@@ -438,15 +508,15 @@ OPTION_CONFIG = {
 }
 
 
-# --- Ambient Background Music Control ---
+# --- Ambient Background Music Control (ON by default) ---
 music_col_l, music_col_r = st.columns([3, 1.35])
 with music_col_l:
     st.markdown(
-        '<div class="music-hint">🎧 Best experienced softly — toggle calm ambient music on the right if you like.</div>',
+        '<div class="music-hint">🎧 Calm ambient music is on by default — if your browser pauses it, tap play once.</div>',
         unsafe_allow_html=True,
     )
 with music_col_r:
-    play_music = st.toggle("🎵 Soft music", value=False)
+    play_music = st.toggle("🎵 Soft music", value=True)
 
 if play_music:
     audio_b64 = generate_ambient_music_b64()
@@ -458,6 +528,10 @@ if play_music:
         """,
         unsafe_allow_html=True,
     )
+
+
+# --- Check Closing Time ---
+is_closed, closing_label, remaining_label = get_closing_status()
 
 
 # --- Modal Dialog ---
@@ -503,7 +577,22 @@ def submission_modal(selected_value, feedback, prefilled_note=""):
 
 
 # --- Main App Flow ---
-if st.session_state.submitted:
+if is_closed:
+    st.markdown(
+        f"""
+        <div class="closed-card">
+            <div class="sent-icon">⏳</div>
+            <div class="sent-title">This page is now closed</div>
+            <p class="sent-copy">
+                The window to submit a response closed on <strong>{closing_label}</strong>.
+                Thank you for stopping by — wishing you all the best!
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+elif st.session_state.submitted:
     st.markdown(
         """
         <div class="step-bar">
@@ -548,6 +637,14 @@ else:
             <span class="step-pill done">✓ 1. Question</span>
             <span class="step-pill active">2. Choose & share</span>
             <span class="step-pill">3. Send</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f"""
+        <div class="closing-pill">
+            <span class="closing-badge">⏳ Closes {closing_label} · <strong>{remaining_label}</strong></span>
         </div>
         """,
         unsafe_allow_html=True,
