@@ -754,7 +754,7 @@ else:
                 I figured January 1st is the best excuse to stop overthinking and just ask you directly.
             </p>
             <div class="question-banner">
-                Would it be alright if I get to know you a bit better?
+                Would you be open to us getting to know each other a bit better?
             </div>
         </div>
         """,
