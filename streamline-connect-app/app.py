@@ -1,4 +1,9 @@
+import base64
+import io
+import math
 import smtplib
+import struct
+import wave
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import streamlit as st
@@ -18,6 +23,57 @@ if "submitted" not in st.session_state:
     st.session_state.submitted = False
 if "submitted_choice" not in st.session_state:
     st.session_state.submitted_choice = None
+if "submitted_suboption" not in st.session_state:
+    st.session_state.submitted_suboption = None
+
+
+# --- Built-in Ambient Background Music (No external URLs needed) ---
+@st.cache_data(show_spinner=False)
+def generate_ambient_music_b64():
+    """Synthesizes a soft, seamless 12-second ambient chord loop (Fmaj7 - Em7 - Dm7 - Cmaj7)."""
+    sample_rate = 16000
+    chord_duration = 3.0
+    chords = [
+        [174.61, 220.00, 261.63, 329.63],  # Fmaj7
+        [164.81, 196.00, 246.94, 293.66],  # Em7
+        [146.83, 174.61, 220.00, 261.63],  # Dm7
+        [130.81, 164.81, 196.00, 246.94],  # Cmaj7
+    ]
+
+    frames = bytearray()
+    n_chord_samples = int(sample_rate * chord_duration)
+
+    for chord in chords:
+        for i in range(n_chord_samples):
+            t = i / sample_rate
+            # Smooth attack & release envelope for click-free looping
+            env = math.sin(math.pi * (i / n_chord_samples)) ** 0.7
+            # Subtle breathing tremolo
+            lfo = 0.88 + 0.12 * math.sin(2.0 * math.pi * 0.35 * t)
+
+            val = 0.0
+            for idx, freq in enumerate(chord):
+                # Warm fundamental + gentle 2nd harmonic
+                weight = 1.0 if idx < 2 else 0.72
+                tone = (
+                    0.82 * math.sin(2.0 * math.pi * freq * t)
+                    + 0.18 * math.sin(2.0 * math.pi * (freq * 2.0) * t)
+                )
+                val += weight * tone
+
+            sample = val / len(chord) * env * lfo * 0.28
+            int_sample = max(-32767, min(32767, int(sample * 32767)))
+            frames.extend(struct.pack("<h", int_sample))
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(bytes(frames))
+
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
 
 # --- Custom Styling ---
 st.markdown(
@@ -39,9 +95,16 @@ st.markdown(
     }
 
     .block-container {
-        max-width: 680px !important;
-        padding-top: 2.5rem !important;
+        max-width: 700px !important;
+        padding-top: 2rem !important;
         padding-bottom: 3rem !important;
+    }
+
+    /* Music bar */
+    .music-hint {
+        font-size: 0.78rem;
+        color: #64748b;
+        margin-top: 0.25rem;
     }
 
     /* Step progress pills */
@@ -49,7 +112,7 @@ st.markdown(
         display: flex;
         justify-content: center;
         gap: 0.6rem;
-        margin-bottom: 1.5rem;
+        margin: 0.75rem 0 1.35rem 0;
         flex-wrap: wrap;
     }
     .step-pill {
@@ -61,7 +124,7 @@ st.markdown(
         font-size: 0.78rem;
         font-weight: 600;
         letter-spacing: 0.01em;
-        background: rgba(255, 255, 255, 0.75);
+        background: rgba(255, 255, 255, 0.78);
         border: 1px solid #e2e8f0;
         color: #64748b;
         backdrop-filter: blur(8px);
@@ -79,13 +142,13 @@ st.markdown(
 
     /* Hero card */
     .hero-card {
-        background: rgba(255, 255, 255, 0.92);
-        border: 1px solid rgba(226, 232, 240, 0.9);
+        background: rgba(255, 255, 255, 0.93);
+        border: 1px solid rgba(226, 232, 240, 0.95);
         border-radius: 22px;
-        padding: 2.25rem 2.25rem 1.85rem 2.25rem;
+        padding: 2.15rem 2.2rem 1.85rem 2.2rem;
         box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.12);
         backdrop-filter: blur(12px);
-        margin-bottom: 1.5rem;
+        margin-bottom: 1.45rem;
         text-align: center;
     }
     .eyebrow {
@@ -98,22 +161,22 @@ st.markdown(
         background: #eef2ff;
         padding: 0.3rem 0.75rem;
         border-radius: 999px;
-        margin-bottom: 0.95rem;
+        margin-bottom: 0.9rem;
     }
     .hero-title {
         font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-        font-size: 2.55rem;
+        font-size: 2.5rem;
         font-weight: 600;
         color: #0f172a;
-        margin: 0 0 0.75rem 0;
+        margin: 0 0 0.7rem 0;
         line-height: 1.15;
     }
     .hero-subtitle {
         font-size: 0.98rem;
         line-height: 1.65;
         color: #475569;
-        max-width: 500px;
-        margin: 0 auto 1.35rem auto;
+        max-width: 520px;
+        margin: 0 auto 1.25rem auto;
     }
     .question-banner {
         background: #f8fafc;
@@ -128,7 +191,7 @@ st.markdown(
 
     /* Section prompt */
     .section-label {
-        font-size: 0.85rem;
+        font-size: 0.86rem;
         font-weight: 600;
         color: #475569;
         margin: 0.25rem 0 0.65rem 0;
@@ -139,9 +202,9 @@ st.markdown(
     /* Choice buttons */
     div[data-testid="stHorizontalBlock"] button {
         border-radius: 14px !important;
-        padding: 0.9rem 0.75rem !important;
+        padding: 0.85rem 0.75rem !important;
         font-weight: 600 !important;
-        font-size: 0.98rem !important;
+        font-size: 0.96rem !important;
         transition: all 0.18s ease !important;
         border: 1px solid #cbd5e1 !important;
     }
@@ -153,7 +216,7 @@ st.markdown(
         transform: translateY(-1px);
     }
     div[data-testid="stHorizontalBlock"] button[kind="secondary"] {
-        background: rgba(255, 255, 255, 0.9) !important;
+        background: rgba(255, 255, 255, 0.92) !important;
         color: #334155 !important;
     }
     div[data-testid="stHorizontalBlock"] button[kind="secondary"]:hover {
@@ -167,12 +230,12 @@ st.markdown(
         padding: 1.35rem 1.5rem;
         border-radius: 16px;
         margin-top: 1.15rem;
-        margin-bottom: 1.25rem;
-        line-height: 1.6;
-        box-shadow: 0 10px 25px -18px rgba(15, 23, 42, 0.18);
+        margin-bottom: 1rem;
+        line-height: 1.62;
+        box-shadow: 0 10px 25px -18px rgba(15, 23, 42, 0.16);
     }
     .status-title {
-        font-size: 1.05rem;
+        font-size: 1.06rem;
         font-weight: 700;
         margin-bottom: 0.35rem;
         display: flex;
@@ -202,6 +265,15 @@ st.markdown(
         color: #7f1d1d;
     }
 
+    /* Radio card feel */
+    div[data-testid="stRadio"] > div {
+        background: rgba(255, 255, 255, 0.88);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 0.9rem 1.15rem;
+        gap: 0.45rem;
+    }
+
     /* Sent confirmation card */
     .sent-card {
         background: rgba(255, 255, 255, 0.95);
@@ -228,7 +300,7 @@ st.markdown(
         color: #475569;
         font-size: 0.98rem;
         line-height: 1.6;
-        max-width: 420px;
+        max-width: 440px;
         margin: 0 auto;
     }
 
@@ -261,14 +333,6 @@ st.markdown(
         color: #94a3b8;
         margin-top: 1.5rem;
     }
-
-    /* Radio button card feel */
-    div[data-testid="stRadio"] > div {
-        background: rgba(255, 255, 255, 0.85);
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 0.85rem 1.1rem;
-    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -296,7 +360,7 @@ def send_notification_email(
 Someone just submitted your response form!
 
 • Selection: {response_choice}
-• Feedback / Reason: {extra_feedback or 'None provided'}
+• Preference / Reason: {extra_feedback or 'None selected'}
 • Note / Message: {user_note or 'None provided'}
 • Verification / Secret Code: {secret_code or 'None entered'}
 """.strip()
@@ -311,21 +375,107 @@ Someone just submitted your response form!
         return False, f"Failed to send email: {str(e)}"
 
 
+# --- Humanised Option Content & Sub-Options ---
+OPTION_CONFIG = {
+    "Yes": {
+        "button_label": "💚 Yes, I'd like that",
+        "box_class": "yes-box",
+        "title": "💚 That honestly made my day.",
+        "copy": (
+            "No awkward scripts or big expectations — just genuine conversation, "
+            "a few laughs, and seeing how naturally we get along. "
+            "Pick whatever feels easiest for you as a first step."
+        ),
+        "radio_label": "What sounds like the nicest way to start?",
+        "sub_options": [
+            "Start with relaxed texting for a few days — easy and unhurried",
+            "Grab a casual coffee or chai sometime and chat in person",
+            "A quick, no-pressure phone or voice call when we're both free",
+            "Surprise me — I'm open to keeping it spontaneous and simple",
+        ],
+        "note_label": "Anything you'd like to share? (optional)",
+        "note_placeholder": "e.g., Best time to chat, favorite coffee spot, or just a hello...",
+    },
+    "Maybe": {
+        "button_label": "🤔 Maybe, let's see",
+        "box_class": "maybe-box",
+        "title": "🤔 Totally fair — zero rush.",
+        "copy": (
+            "It's completely healthy to take a beat before saying yes to someone new. "
+            "We don't have to overthink it or jump into anything heavy. "
+            "Let me know what pace would make you feel most comfortable."
+        ),
+        "radio_label": "What would help you feel more comfortable?",
+        "sub_options": [
+            "Keep things light over text first and see if the conversation flows",
+            "Things are hectic right now — maybe revisit when life slows down a bit",
+            "Happy to start strictly as friends with no expectations",
+            "I have a quick question or two before deciding",
+        ],
+        "note_label": "Any thoughts or questions on your mind? (optional)",
+        "note_placeholder": "e.g., What's making you hesitate, or anything you'd like to ask me...",
+    },
+    "No": {
+        "button_label": "🤍 No, thanks",
+        "box_class": "no-box",
+        "title": "🤍 Completely understood and respected.",
+        "copy": (
+            "Thank you for being upfront — I genuinely appreciate honesty over mixed signals. "
+            "There's no awkwardness at all on my side. If you're comfortable sharing, "
+            "picking a reason below helps me get the full picture (totally optional)."
+        ),
+        "radio_label": "If you don't mind sharing, which fits best? (optional)",
+        "sub_options": [
+            "I'm already seeing someone or emotionally unavailable right now",
+            "I'm focused on myself / work and not looking to meet anyone new",
+            "I'd prefer to keep things strictly friendly or professional",
+            "Just not feeling that spark — nothing personal at all",
+            "Prefer not to say",
+        ],
+        "note_label": "Anything else you'd like to add? (optional)",
+        "note_placeholder": "A quick note if you'd like — otherwise feel free to leave this blank...",
+    },
+}
+
+
+# --- Ambient Background Music Control ---
+music_col_l, music_col_r = st.columns([3, 1.35])
+with music_col_l:
+    st.markdown(
+        '<div class="music-hint">🎧 Best experienced softly — toggle calm ambient music on the right if you like.</div>',
+        unsafe_allow_html=True,
+    )
+with music_col_r:
+    play_music = st.toggle("🎵 Soft music", value=False)
+
+if play_music:
+    audio_b64 = generate_ambient_music_b64()
+    st.markdown(
+        f"""
+        <audio autoplay loop controls style="width: 100%; height: 34px; margin-top: 0.25rem; border-radius: 999px; opacity: 0.9;">
+            <source src="data:audio/wav;base64,{audio_b64}" type="audio/wav">
+        </audio>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 # --- Modal Dialog ---
 @st.dialog("Almost done — send your answer")
-def submission_modal(selected_value, feedback):
+def submission_modal(selected_value, feedback, prefilled_note=""):
     emoji_map = {"Yes": "💚", "Maybe": "🤔", "No": "🤍"}
     st.markdown(
         f'<div class="summary-chip">{emoji_map.get(selected_value, "✨")} Your answer: <strong>{selected_value}</strong></div>',
         unsafe_allow_html=True,
     )
-    if selected_value == "No" and feedback:
-        st.caption(f"Reason: {feedback}")
+    if feedback:
+        st.caption(f"Selected: {feedback}")
 
-    st.write("Optionally add a note or passcode below, then hit send.")
+    st.write("Review or add a short note below, then send it privately.")
 
     user_note = st.text_area(
         "Message / Note (optional)",
+        value=prefilled_note,
         placeholder="Anything you'd like to add...",
         height=110,
     )
@@ -346,12 +496,13 @@ def submission_modal(selected_value, feedback):
         if success:
             st.session_state.submitted = True
             st.session_state.submitted_choice = selected_value
+            st.session_state.submitted_suboption = feedback
             st.rerun()
         else:
             st.error(msg)
 
 
-# --- Step Progress Bar ---
+# --- Main App Flow ---
 if st.session_state.submitted:
     st.markdown(
         """
@@ -366,14 +517,19 @@ if st.session_state.submitted:
     if st.session_state.submitted_choice == "Yes":
         st.balloons()
 
+    detail_line = (
+        f"<br><span style='font-size:0.9rem;color:#64748b;'>“{st.session_state.submitted_suboption}”</span>"
+        if st.session_state.submitted_suboption
+        else ""
+    )
     st.markdown(
         f"""
         <div class="sent-card">
             <div class="sent-icon">✨</div>
             <div class="sent-title">Response received!</div>
             <p class="sent-copy">
-                Thank you for taking a moment to answer honestly (<strong>{st.session_state.submitted_choice}</strong>).
-                Your response has been sent privately.
+                Thank you for taking a moment to share honestly (<strong>{st.session_state.submitted_choice}</strong>).
+                Your message has been sent privately.{detail_line}
             </p>
         </div>
         """,
@@ -390,7 +546,7 @@ else:
         """
         <div class="step-bar">
             <span class="step-pill done">✓ 1. Question</span>
-            <span class="step-pill active">2. Choose your answer</span>
+            <span class="step-pill active">2. Choose & share</span>
             <span class="step-pill">3. Send</span>
         </div>
         """,
@@ -401,11 +557,11 @@ else:
     st.markdown(
         """
         <div class="hero-card">
-            <div class="eyebrow">A Quick Question</div>
+            <div class="eyebrow">A Quick, Honest Question</div>
             <h1 class="hero-title">Hello K ✨</h1>
             <p class="hero-subtitle">
-                My organization wants me to learn Streamlit, so with their incentive and the magic of AI code editors,
-                I wanted to ask you this directly — no games, no pressure.
+                My organization wants me to learn Streamlit — so with their incentive and a little help from AI code editors,
+                I wanted to ask you this directly, without any games or pressure.
             </p>
             <div class="question-banner">
                 Would it be alright if I get to know you a bit better?
@@ -417,21 +573,16 @@ else:
 
     # --- Interactive Choice Cards ---
     st.markdown(
-        '<div class="section-label">Pick the option that feels right to you</div>',
+        '<div class="section-label">Pick the option that feels most honest right now</div>',
         unsafe_allow_html=True,
     )
 
     choice_cols = st.columns(3, gap="small")
-    choice_options = [
-        ("Yes", "💚 Yes"),
-        ("Maybe", "🤔 Maybe"),
-        ("No", "🤍 No"),
-    ]
-    for col, (val, label) in zip(choice_cols, choice_options):
+    for col, val in zip(choice_cols, ["Yes", "Maybe", "No"]):
         with col:
             is_selected = st.session_state.selection == val
             if st.button(
-                label,
+                OPTION_CONFIG[val]["button_label"],
                 key=f"choice_{val}",
                 type="primary" if is_selected else "secondary",
                 use_container_width=True,
@@ -440,60 +591,33 @@ else:
                 st.rerun()
 
     selection = st.session_state.selection
-    no_reason_selected = None
+    cfg = OPTION_CONFIG[selection]
 
-    # --- Dynamic Response Display ---
-    if selection == "Yes":
-        st.markdown(
-            """
-            <div class="status-box yes-box">
-                <div class="status-title">💚 Brilliant choice.</div>
-                <p class="status-copy">
-                    Low pressure, great conversations, and zero expectations beyond discovering if we vibe.
-                    I appreciate someone who is decisive and open to new connections.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    # --- Dynamic Response Card ---
+    st.markdown(
+        f"""
+        <div class="status-box {cfg['box_class']}">
+            <div class="status-title">{cfg['title']}</div>
+            <p class="status-copy">{cfg['copy']}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    elif selection == "Maybe":
-        st.markdown(
-            """
-            <div class="status-box maybe-box">
-                <div class="status-title">🤔 Completely fair.</div>
-                <p class="status-copy">
-                    Healthy skepticism is underrated. We don't have to jump into lengthy calls or awkward dinners;
-                    think of it as a casual, low-stakes chat — if the conversation flows naturally, great. If not, no harm done at all.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    # --- Sub-options & Feedback for EVERY option ---
+    selected_suboption = st.radio(
+        cfg["radio_label"],
+        options=cfg["sub_options"],
+        index=0,
+        key=f"radio_{selection}",
+    )
 
-    elif selection == "No":
-        st.markdown(
-            """
-            <div class="status-box no-box">
-                <div class="status-title">🤍 Understood and completely respected.</div>
-                <p class="status-copy">
-                    Honesty is always appreciated. If you don't mind sharing, which of these resonates most?
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        no_reason_selected = st.radio(
-            "Help me understand (optional):",
-            options=[
-                "Currently seeing someone / emotionally unavailable",
-                "Not looking to connect with anyone new right now",
-                "Prefer to keep things strictly professional/distant",
-                "Just not feeling the vibe",
-            ],
-            index=0,
-        )
+    inline_feedback = st.text_area(
+        cfg["note_label"],
+        placeholder=cfg["note_placeholder"],
+        height=90,
+        key=f"note_{selection}",
+    )
 
     # --- Primary Call to Action ---
     st.markdown("<div style='height: 0.35rem;'></div>", unsafe_allow_html=True)
@@ -502,10 +626,7 @@ else:
         type="primary",
         use_container_width=True,
     ):
-        feedback_payload = (
-            no_reason_selected if selection == "No" else "Standard answer path"
-        )
-        submission_modal(selection, feedback_payload)
+        submission_modal(selection, selected_suboption, inline_feedback.strip())
 
     st.markdown(
         '<div class="micro-footer">Your response is sent privately · No account required</div>',
