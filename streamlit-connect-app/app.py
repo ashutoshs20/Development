@@ -325,15 +325,29 @@ st.markdown(
         color: #065f46;
     }
 
-    /* Hero card */
+    /* Festive Midnight & Champagne-Gold New Year Hero Card */
     .hero-card {
-        background: rgba(255, 255, 255, 0.93);
-        border: 1px solid rgba(253, 230, 138, 0.65);
-        border-radius: 22px;
-        padding: 2.15rem 2.2rem 1.85rem 2.2rem;
-        box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.14);
-        backdrop-filter: blur(12px);
-        margin-bottom: 1.45rem;
+        position: relative;
+        overflow: hidden;
+        background:
+            radial-gradient(circle at 12% 18%, rgba(251, 191, 36, 0.24) 0%, transparent 42%),
+            radial-gradient(circle at 88% 16%, rgba(244, 114, 182, 0.16) 0%, transparent 38%),
+            radial-gradient(circle at 82% 85%, rgba(251, 191, 36, 0.18) 0%, transparent 40%),
+            radial-gradient(circle at 20% 28%, rgba(254, 240, 138, 0.55) 1px, transparent 2px),
+            radial-gradient(circle at 76% 32%, rgba(254, 240, 138, 0.50) 1.2px, transparent 2.2px),
+            radial-gradient(circle at 36% 14%, rgba(255, 255, 255, 0.45) 1px, transparent 2px),
+            radial-gradient(circle at 64% 18%, rgba(254, 240, 138, 0.45) 1px, transparent 2px),
+            radial-gradient(circle at 10% 72%, rgba(255, 255, 255, 0.40) 1px, transparent 2px),
+            radial-gradient(circle at 90% 64%, rgba(254, 240, 138, 0.48) 1px, transparent 2px),
+            radial-gradient(circle at 48% 82%, rgba(255, 255, 255, 0.30) 1px, transparent 2px),
+            linear-gradient(145deg, #0f172a 0%, #1e1b4b 52%, #111827 100%);
+        border: 1px solid rgba(251, 191, 36, 0.48);
+        border-radius: 24px;
+        padding: 2.3rem 2.25rem 2rem 2.25rem;
+        box-shadow:
+            0 22px 50px -22px rgba(15, 23, 42, 0.55),
+            inset 0 1px 0 rgba(254, 243, 199, 0.25);
+        margin-bottom: 1.5rem;
         text-align: center;
     }
     .eyebrow {
@@ -341,38 +355,40 @@ st.markdown(
         font-size: 0.72rem;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: #b45309;
-        background: #fef3c7;
-        border: 1px solid #fde68a;
-        padding: 0.3rem 0.85rem;
+        letter-spacing: 0.14em;
+        color: #fde68a;
+        background: rgba(251, 191, 36, 0.15);
+        border: 1px solid rgba(253, 230, 138, 0.42);
+        padding: 0.34rem 0.95rem;
         border-radius: 999px;
-        margin-bottom: 0.9rem;
+        margin-bottom: 1rem;
     }
     .hero-title {
         font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-        font-size: 2.35rem;
+        font-size: 2.45rem;
         font-weight: 600;
-        color: #0f172a;
+        color: #fefce8;
         margin: 0 0 0.75rem 0;
         line-height: 1.18;
+        text-shadow: 0 2px 14px rgba(251, 191, 36, 0.18);
     }
     .hero-subtitle {
-        font-size: 0.98rem;
-        line-height: 1.65;
-        color: #475569;
+        font-size: 0.99rem;
+        line-height: 1.68;
+        color: #e2e8f0;
         max-width: 520px;
-        margin: 0 auto 1.25rem auto;
+        margin: 0 auto 1.35rem auto;
     }
     .question-banner {
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        padding: 1rem 1.25rem;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(253, 230, 138, 0.42);
+        border-radius: 16px;
+        padding: 1.05rem 1.35rem;
         font-size: 1.12rem;
         font-weight: 600;
-        color: #0f172a;
-        line-height: 1.45;
+        color: #fef9c3;
+        line-height: 1.48;
+        backdrop-filter: blur(6px);
     }
 
     /* Section prompt */
@@ -743,7 +759,7 @@ else:
         unsafe_allow_html=True,
     )
 
-    # --- Hero Card ---
+    # --- Hero Card (New Year 2027 Midnight & Gold Theme) ---
     st.markdown(
         """
         <div class="hero-card">
@@ -754,7 +770,7 @@ else:
                 I figured January 1st is the best excuse to stop overthinking and just ask you directly.
             </p>
             <div class="question-banner">
-                Would you be open to us getting to know each other a bit better?
+                I'd really like to get to know you better — would you be up for that?
             </div>
         </div>
         """,
