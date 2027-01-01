@@ -7,6 +7,7 @@ import wave
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import streamlit as st
+import streamlit.components.v1 as components
 
 # --- Page Configuration ---
 st.set_page_config(
@@ -126,6 +127,78 @@ def generate_closing_time_hymn_b64():
         wf.writeframes(bytes(frames))
 
     return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def render_background_music(enabled: bool):
+    """
+    Plays a persistent looping audio track on window.parent without any visible player UI.
+    Attempts immediate autoplay, and falls back to starting on the very first click/tap
+    anywhere on the page when blocked by browser autoplay policies.
+    """
+    audio_b64 = generate_closing_time_hymn_b64()
+    enabled_js = "true" if enabled else "false"
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const parentWin = window.parent;
+            const parentDoc = parentWin.document;
+            const enabled = {enabled_js};
+            const dataUri = "data:audio/wav;base64,{audio_b64}";
+
+            if (!parentWin.__closingTimeAudio) {{
+                const audio = new parentWin.Audio(dataUri);
+                audio.loop = true;
+                audio.volume = 0.6;
+                parentWin.__closingTimeAudio = audio;
+            }}
+
+            const audio = parentWin.__closingTimeAudio;
+
+            // Remove any previous gesture listener before re-attaching
+            if (parentWin.__closingTimeUnlock) {{
+                parentDoc.removeEventListener("click", parentWin.__closingTimeUnlock);
+                parentDoc.removeEventListener("touchstart", parentWin.__closingTimeUnlock);
+                parentDoc.removeEventListener("keydown", parentWin.__closingTimeUnlock);
+                parentWin.__closingTimeUnlock = null;
+            }}
+
+            if (!enabled) {{
+                audio.pause();
+                return;
+            }}
+
+            function tryPlay() {{
+                const p = audio.play();
+                if (p !== undefined) {{
+                    p.catch(() => {{
+                        if (!parentWin.__closingTimeUnlock) {{
+                            const unlock = () => {{
+                                if (parentWin.__closingTimeEnabled) {{
+                                    audio.play().catch(() => {{}});
+                                }}
+                                parentDoc.removeEventListener("click", unlock);
+                                parentDoc.removeEventListener("touchstart", unlock);
+                                parentDoc.removeEventListener("keydown", unlock);
+                                parentWin.__closingTimeUnlock = null;
+                            }};
+                            parentWin.__closingTimeUnlock = unlock;
+                            parentDoc.addEventListener("click", unlock, {{ once: true }});
+                            parentDoc.addEventListener("touchstart", unlock, {{ once: true }});
+                            parentDoc.addEventListener("keydown", unlock, {{ once: true }});
+                        }}
+                    }});
+                }}
+            }}
+
+            parentWin.__closingTimeEnabled = true;
+            tryPlay();
+        }})();
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
 
 
 # --- Custom Styling ---
@@ -484,21 +557,12 @@ OPTION_CONFIG = {
 }
 
 
-# --- Ambient Music Toggle ONLY (hidden looping player, ON by default) ---
+# --- Ambient Music Toggle ONLY (persistent, zero visible player UI) ---
 _, music_toggle_col = st.columns([3.5, 1.1])
 with music_toggle_col:
     play_music = st.toggle("🎵 Music", value=True)
 
-if play_music:
-    audio_b64 = generate_closing_time_hymn_b64()
-    st.markdown(
-        f"""
-        <audio autoplay loop style="display: none;">
-            <source src="data:audio/wav;base64,{audio_b64}" type="audio/wav">
-        </audio>
-        """,
-        unsafe_allow_html=True,
-    )
+render_background_music(play_music)
 
 
 # --- Modal Dialog ---
