@@ -131,68 +131,99 @@ def generate_closing_time_hymn_b64():
 
 def render_background_music(enabled: bool):
     """
-    Plays a persistent looping audio track on window.parent without any visible player UI.
-    Attempts immediate autoplay, and falls back to starting on the very first click/tap
-    anywhere on the page when blocked by browser autoplay policies.
+    Plays a persistent looping audio track without any visible player UI.
+    - Uses window.parent when same-origin so music keeps playing across Streamlit reruns
+      and starts on the very first click/tap anywhere if autoplay is blocked.
+    - Falls back to an in-frame Audio element if window.parent is blocked by iframe sandboxing.
     """
     audio_b64 = generate_closing_time_hymn_b64()
     enabled_js = "true" if enabled else "false"
     components.html(
         f"""
+        <audio id="fallback-bgm" loop preload="auto" style="display:none;">
+            <source src="data:audio/wav;base64,{audio_b64}" type="audio/wav">
+        </audio>
         <script>
         (function() {{
-            const parentWin = window.parent;
-            const parentDoc = parentWin.document;
             const enabled = {enabled_js};
             const dataUri = "data:audio/wav;base64,{audio_b64}";
 
-            if (!parentWin.__closingTimeAudio) {{
-                const audio = new parentWin.Audio(dataUri);
-                audio.loop = true;
-                audio.volume = 0.6;
-                parentWin.__closingTimeAudio = audio;
+            function attachGestureUnlock(targetWin, targetDoc, audio, flagKey, listenerKey) {{
+                if (targetWin[listenerKey]) {{
+                    targetDoc.removeEventListener("click", targetWin[listenerKey], true);
+                    targetDoc.removeEventListener("pointerdown", targetWin[listenerKey], true);
+                    targetDoc.removeEventListener("touchstart", targetWin[listenerKey], true);
+                    targetDoc.removeEventListener("keydown", targetWin[listenerKey], true);
+                    targetWin[listenerKey] = null;
+                }}
+
+                const unlock = () => {{
+                    if (targetWin[flagKey]) {{
+                        audio.play().catch(() => {{}});
+                    }}
+                    targetDoc.removeEventListener("click", unlock, true);
+                    targetDoc.removeEventListener("pointerdown", unlock, true);
+                    targetDoc.removeEventListener("touchstart", unlock, true);
+                    targetDoc.removeEventListener("keydown", unlock, true);
+                    targetWin[listenerKey] = null;
+                }};
+                targetWin[listenerKey] = unlock;
+                targetDoc.addEventListener("click", unlock, true);
+                targetDoc.addEventListener("pointerdown", unlock, true);
+                targetDoc.addEventListener("touchstart", unlock, true);
+                targetDoc.addEventListener("keydown", unlock, true);
             }}
 
-            const audio = parentWin.__closingTimeAudio;
+            try {{
+                const parentWin = window.parent;
+                const parentDoc = parentWin.document;
+                // Trigger SecurityError early if cross-origin
+                void parentDoc.body;
 
-            // Remove any previous gesture listener before re-attaching
-            if (parentWin.__closingTimeUnlock) {{
-                parentDoc.removeEventListener("click", parentWin.__closingTimeUnlock);
-                parentDoc.removeEventListener("touchstart", parentWin.__closingTimeUnlock);
-                parentDoc.removeEventListener("keydown", parentWin.__closingTimeUnlock);
-                parentWin.__closingTimeUnlock = null;
-            }}
+                if (!parentWin.__closingTimeAudio) {{
+                    const a = new parentWin.Audio(dataUri);
+                    a.loop = true;
+                    a.volume = 0.6;
+                    parentWin.__closingTimeAudio = a;
+                }}
+                const audio = parentWin.__closingTimeAudio;
+                parentWin.__closingTimeEnabled = enabled;
 
-            if (!enabled) {{
-                audio.pause();
-                return;
-            }}
+                if (!enabled) {{
+                    audio.pause();
+                    if (parentWin.__closingTimeUnlock) {{
+                        parentDoc.removeEventListener("click", parentWin.__closingTimeUnlock, true);
+                        parentDoc.removeEventListener("pointerdown", parentWin.__closingTimeUnlock, true);
+                        parentDoc.removeEventListener("touchstart", parentWin.__closingTimeUnlock, true);
+                        parentDoc.removeEventListener("keydown", parentWin.__closingTimeUnlock, true);
+                        parentWin.__closingTimeUnlock = null;
+                    }}
+                    return;
+                }}
 
-            function tryPlay() {{
                 const p = audio.play();
                 if (p !== undefined) {{
                     p.catch(() => {{
-                        if (!parentWin.__closingTimeUnlock) {{
-                            const unlock = () => {{
-                                if (parentWin.__closingTimeEnabled) {{
-                                    audio.play().catch(() => {{}});
-                                }}
-                                parentDoc.removeEventListener("click", unlock);
-                                parentDoc.removeEventListener("touchstart", unlock);
-                                parentDoc.removeEventListener("keydown", unlock);
-                                parentWin.__closingTimeUnlock = null;
-                            }};
-                            parentWin.__closingTimeUnlock = unlock;
-                            parentDoc.addEventListener("click", unlock, {{ once: true }});
-                            parentDoc.addEventListener("touchstart", unlock, {{ once: true }});
-                            parentDoc.addEventListener("keydown", unlock, {{ once: true }});
-                        }}
+                        attachGestureUnlock(parentWin, parentDoc, audio, "__closingTimeEnabled", "__closingTimeUnlock");
+                    }});
+                }}
+            }} catch (e) {{
+                // Fallback inside the iframe itself when parent access is restricted
+                const fallback = document.getElementById("fallback-bgm");
+                window.__fallbackEnabled = enabled;
+                if (!fallback) return;
+                fallback.volume = 0.6;
+                if (!enabled) {{
+                    fallback.pause();
+                    return;
+                }}
+                const p = fallback.play();
+                if (p !== undefined) {{
+                    p.catch(() => {{
+                        attachGestureUnlock(window, document, fallback, "__fallbackEnabled", "__fallbackUnlock");
                     }});
                 }}
             }}
-
-            parentWin.__closingTimeEnabled = true;
-            tryPlay();
         }})();
         </script>
         """,
