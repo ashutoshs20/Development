@@ -236,7 +236,7 @@ def render_background_music(enabled: bool):
     )
 
 
-# --- Custom Styling + Subtle New Year Atmosphere ---
+# --- Custom Styling + Warm New Year Atmosphere ---
 st.markdown(
     """
     <style>
@@ -249,10 +249,10 @@ st.markdown(
     .stApp {
         background:
             radial-gradient(circle at 12% 10%, rgba(253, 230, 138, 0.52) 0%, transparent 40%),
-            radial-gradient(circle at 88% 12%, rgba(199, 210, 254, 0.52) 0%, transparent 42%),
-            radial-gradient(circle at 50% 92%, rgba(254, 215, 170, 0.35) 0%, transparent 48%),
-            radial-gradient(circle at 82% 76%, rgba(233, 213, 255, 0.38) 0%, transparent 44%),
-            #f8fafc;
+            radial-gradient(circle at 88% 12%, rgba(254, 215, 170, 0.48) 0%, transparent 42%),
+            radial-gradient(circle at 50% 92%, rgba(254, 243, 199, 0.45) 0%, transparent 48%),
+            radial-gradient(circle at 82% 76%, rgba(252, 231, 243, 0.35) 0%, transparent 44%),
+            #fffaf0;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     }
 
@@ -267,7 +267,7 @@ st.markdown(
     .ny-spark {
         position: absolute;
         font-size: 1.15rem;
-        opacity: 0.28;
+        opacity: 0.30;
         animation: nyFloat 9s ease-in-out infinite;
     }
     .ny-spark.s1 { top: 8%; left: 6%; font-size: 1.35rem; animation-delay: 0s; }
@@ -280,8 +280,8 @@ st.markdown(
     .ny-spark.s8 { top: 62%; right: 14%; font-size: 0.95rem; animation-delay: 1.9s; }
 
     @keyframes nyFloat {
-        0%, 100% { transform: translateY(0px) rotate(0deg); opacity: 0.22; }
-        50% { transform: translateY(-10px) rotate(8deg); opacity: 0.42; }
+        0%, 100% { transform: translateY(0px) rotate(0deg); opacity: 0.24; }
+        50% { transform: translateY(-10px) rotate(8deg); opacity: 0.45; }
     }
 
     .block-container {
@@ -309,15 +309,15 @@ st.markdown(
         font-size: 0.78rem;
         font-weight: 600;
         letter-spacing: 0.01em;
-        background: rgba(255, 255, 255, 0.82);
-        border: 1px solid #e2e8f0;
-        color: #64748b;
+        background: rgba(255, 255, 255, 0.88);
+        border: 1px solid #e7e5e4;
+        color: #57534e;
         backdrop-filter: blur(8px);
     }
     .step-pill.active {
-        background: #0f172a;
-        border-color: #0f172a;
-        color: #ffffff;
+        background: #292524;
+        border-color: #292524;
+        color: #fefce8;
     }
     .step-pill.done {
         background: #ecfdf5;
@@ -325,77 +325,78 @@ st.markdown(
         color: #065f46;
     }
 
-    /* Festive Midnight & Champagne-Gold New Year Hero Card */
+    /* Warm Champagne & Sunrise Gold New Year Hero Card */
     .hero-card {
         position: relative;
         overflow: hidden;
         background:
-            radial-gradient(circle at 12% 18%, rgba(251, 191, 36, 0.24) 0%, transparent 42%),
-            radial-gradient(circle at 88% 16%, rgba(244, 114, 182, 0.16) 0%, transparent 38%),
-            radial-gradient(circle at 82% 85%, rgba(251, 191, 36, 0.18) 0%, transparent 40%),
-            radial-gradient(circle at 20% 28%, rgba(254, 240, 138, 0.55) 1px, transparent 2px),
-            radial-gradient(circle at 76% 32%, rgba(254, 240, 138, 0.50) 1.2px, transparent 2.2px),
-            radial-gradient(circle at 36% 14%, rgba(255, 255, 255, 0.45) 1px, transparent 2px),
-            radial-gradient(circle at 64% 18%, rgba(254, 240, 138, 0.45) 1px, transparent 2px),
-            radial-gradient(circle at 10% 72%, rgba(255, 255, 255, 0.40) 1px, transparent 2px),
-            radial-gradient(circle at 90% 64%, rgba(254, 240, 138, 0.48) 1px, transparent 2px),
-            radial-gradient(circle at 48% 82%, rgba(255, 255, 255, 0.30) 1px, transparent 2px),
-            linear-gradient(145deg, #0f172a 0%, #1e1b4b 52%, #111827 100%);
-        border: 1px solid rgba(251, 191, 36, 0.48);
+            radial-gradient(circle at 14% 18%, rgba(251, 191, 36, 0.30) 0%, transparent 42%),
+            radial-gradient(circle at 86% 20%, rgba(251, 146, 60, 0.22) 0%, transparent 40%),
+            radial-gradient(circle at 50% 95%, rgba(244, 114, 182, 0.12) 0%, transparent 48%),
+            radial-gradient(circle at 18% 30%, rgba(217, 119, 6, 0.35) 1.5px, transparent 2.5px),
+            radial-gradient(circle at 82% 28%, rgba(245, 158, 11, 0.35) 1.5px, transparent 2.5px),
+            radial-gradient(circle at 30% 14%, rgba(251, 191, 36, 0.42) 1.5px, transparent 2.5px),
+            radial-gradient(circle at 72% 14%, rgba(249, 115, 22, 0.28) 1.5px, transparent 2.5px),
+            radial-gradient(circle at 10% 72%, rgba(245, 158, 11, 0.30) 1.5px, transparent 2.5px),
+            radial-gradient(circle at 90% 68%, rgba(217, 119, 6, 0.28) 1.5px, transparent 2.5px),
+            linear-gradient(145deg, #fffdf7 0%, #fef3c7 52%, #ffedd5 100%);
+        border: 1.5px solid rgba(217, 119, 6, 0.35);
         border-radius: 24px;
         padding: 2.3rem 2.25rem 2rem 2.25rem;
         box-shadow:
-            0 22px 50px -22px rgba(15, 23, 42, 0.55),
-            inset 0 1px 0 rgba(254, 243, 199, 0.25);
+            0 18px 42px -20px rgba(180, 83, 9, 0.22),
+            inset 0 1px 0 rgba(255, 255, 255, 0.85);
         margin-bottom: 1.5rem;
         text-align: center;
     }
     .eyebrow {
         display: inline-block;
-        font-size: 0.72rem;
+        font-size: 0.73rem;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.14em;
-        color: #fde68a;
-        background: rgba(251, 191, 36, 0.15);
-        border: 1px solid rgba(253, 230, 138, 0.42);
+        letter-spacing: 0.13em;
+        color: #92400e !important;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #fcd34d;
         padding: 0.34rem 0.95rem;
         border-radius: 999px;
         margin-bottom: 1rem;
     }
-    .hero-title {
-        font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-        font-size: 2.45rem;
-        font-weight: 600;
-        color: #fefce8;
-        margin: 0 0 0.75rem 0;
-        line-height: 1.18;
-        text-shadow: 0 2px 14px rgba(251, 191, 36, 0.18);
+    .hero-card h1.hero-title {
+        font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif !important;
+        font-size: 2.45rem !important;
+        font-weight: 700 !important;
+        color: #1c1917 !important;
+        margin: 0 0 0.75rem 0 !important;
+        padding: 0 !important;
+        line-height: 1.18 !important;
+        text-shadow: none !important;
     }
-    .hero-subtitle {
-        font-size: 0.99rem;
-        line-height: 1.68;
-        color: #e2e8f0;
+    .hero-card p.hero-subtitle {
+        font-size: 1rem !important;
+        line-height: 1.68 !important;
+        color: #44403c !important;
         max-width: 520px;
-        margin: 0 auto 1.35rem auto;
+        margin: 0 auto 1.35rem auto !important;
+        font-weight: 450;
     }
-    .question-banner {
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(253, 230, 138, 0.42);
+    .hero-card .question-banner {
+        background: rgba(255, 255, 255, 0.88);
+        border: 1.5px solid #fbbf24;
         border-radius: 16px;
         padding: 1.05rem 1.35rem;
         font-size: 1.12rem;
-        font-weight: 600;
-        color: #fef9c3;
+        font-weight: 700;
+        color: #1c1917 !important;
         line-height: 1.48;
-        backdrop-filter: blur(6px);
+        box-shadow: 0 6px 18px -10px rgba(180, 83, 9, 0.25);
     }
 
     /* Section prompt */
     .section-label {
         font-size: 0.86rem;
         font-weight: 600;
-        color: #475569;
+        color: #57534e;
         margin: 0.25rem 0 0.65rem 0;
         text-align: center;
         letter-spacing: 0.01em;
@@ -408,21 +409,21 @@ st.markdown(
         font-weight: 600 !important;
         font-size: 0.96rem !important;
         transition: all 0.18s ease !important;
-        border: 1px solid #cbd5e1 !important;
+        border: 1px solid #d6d3d1 !important;
     }
     div[data-testid="stHorizontalBlock"] button[kind="primary"] {
-        background: #0f172a !important;
-        border-color: #0f172a !important;
-        color: #ffffff !important;
-        box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.45) !important;
+        background: #292524 !important;
+        border-color: #292524 !important;
+        color: #fefce8 !important;
+        box-shadow: 0 8px 20px -8px rgba(41, 37, 36, 0.40) !important;
         transform: translateY(-1px);
     }
     div[data-testid="stHorizontalBlock"] button[kind="secondary"] {
         background: rgba(255, 255, 255, 0.92) !important;
-        color: #334155 !important;
+        color: #292524 !important;
     }
     div[data-testid="stHorizontalBlock"] button[kind="secondary"]:hover {
-        border-color: #94a3b8 !important;
+        border-color: #f59e0b !important;
         background: #ffffff !important;
         transform: translateY(-1px);
     }
@@ -434,7 +435,7 @@ st.markdown(
         margin-top: 1.15rem;
         margin-bottom: 1rem;
         line-height: 1.62;
-        box-shadow: 0 10px 25px -18px rgba(15, 23, 42, 0.16);
+        box-shadow: 0 10px 25px -18px rgba(15, 23, 42, 0.14);
     }
     .status-title {
         font-size: 1.06rem;
@@ -469,8 +470,8 @@ st.markdown(
 
     /* Radio card feel */
     div[data-testid="stRadio"] > div {
-        background: rgba(255, 255, 255, 0.88);
-        border: 1px solid #e2e8f0;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid #e7e5e4;
         border-radius: 14px;
         padding: 0.9rem 1.15rem;
         gap: 0.45rem;
@@ -478,7 +479,7 @@ st.markdown(
 
     /* Sent confirmation card */
     .sent-card {
-        background: rgba(255, 255, 255, 0.95);
+        background: rgba(255, 255, 255, 0.96);
         border: 1px solid #bbf7d0;
         border-radius: 22px;
         padding: 2.5rem 2rem;
@@ -499,7 +500,7 @@ st.markdown(
         margin-bottom: 0.5rem;
     }
     .sent-copy {
-        color: #475569;
+        color: #44403c;
         font-size: 0.98rem;
         line-height: 1.6;
         max-width: 440px;
@@ -511,9 +512,9 @@ st.markdown(
         display: inline-flex;
         align-items: center;
         gap: 0.4rem;
-        background: #f1f5f9;
-        border: 1px solid #e2e8f0;
-        color: #0f172a;
+        background: #fef3c7;
+        border: 1px solid #fde68a;
+        color: #78350f;
         font-size: 0.85rem;
         font-weight: 600;
         padding: 0.35rem 0.8rem;
@@ -531,14 +532,14 @@ st.markdown(
     /* Bottom app-code note */
     .app-code-note {
         margin-top: 1.75rem;
-        padding: 0.9rem 1.15rem;
+        padding: 0.95rem 1.2rem;
         border-radius: 14px;
-        background: rgba(255, 255, 255, 0.78);
-        border: 1px dashed #cbd5e1;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px dashed #d6d3d1;
         text-align: center;
-        font-size: 0.84rem;
+        font-size: 0.85rem;
         line-height: 1.55;
-        color: #475569;
+        color: #44403c;
     }
     </style>
 
@@ -724,7 +725,7 @@ if st.session_state.submitted:
         st.balloons()
 
     detail_line = (
-        f"<br><span style='font-size:0.9rem;color:#64748b;'>“{st.session_state.submitted_suboption}”</span>"
+        f"<br><span style='font-size:0.9rem;color:#57534e;'>“{st.session_state.submitted_suboption}”</span>"
         if st.session_state.submitted_suboption
         else ""
     )
@@ -759,7 +760,7 @@ else:
         unsafe_allow_html=True,
     )
 
-    # --- Hero Card (New Year 2027 Midnight & Gold Theme) ---
+    # --- Hero Card (Warm Champagne & Gold New Year 2027 Theme) ---
     st.markdown(
         """
         <div class="hero-card">
