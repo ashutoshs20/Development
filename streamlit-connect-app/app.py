@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 
 # --- Page Configuration ---
 st.set_page_config(
-    page_title="Hello K ✨",
+    page_title="Happy New Year, K ✨",
     page_icon="✨",
     layout="centered",
     initial_sidebar_state="collapsed",
@@ -236,7 +236,7 @@ def render_background_music(enabled: bool):
     )
 
 
-# --- Custom Styling ---
+# --- Custom Styling + Subtle New Year Atmosphere ---
 st.markdown(
     """
     <style>
@@ -245,20 +245,51 @@ st.markdown(
     footer {visibility: hidden;}
     header {background: transparent !important;}
 
-    /* Soft ambient backdrop */
+    /* Warm festive New Year ambient backdrop */
     .stApp {
         background:
-            radial-gradient(circle at 12% 10%, rgba(254, 243, 199, 0.55) 0%, transparent 42%),
-            radial-gradient(circle at 88% 15%, rgba(224, 242, 254, 0.55) 0%, transparent 45%),
-            radial-gradient(circle at 50% 90%, rgba(243, 232, 255, 0.45) 0%, transparent 50%),
+            radial-gradient(circle at 12% 10%, rgba(253, 230, 138, 0.52) 0%, transparent 40%),
+            radial-gradient(circle at 88% 12%, rgba(199, 210, 254, 0.52) 0%, transparent 42%),
+            radial-gradient(circle at 50% 92%, rgba(254, 215, 170, 0.35) 0%, transparent 48%),
+            radial-gradient(circle at 82% 76%, rgba(233, 213, 255, 0.38) 0%, transparent 44%),
             #f8fafc;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    }
+
+    /* Subtle floating New Year sparkles (non-interactive) */
+    .ny-bg {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 0;
+    }
+    .ny-spark {
+        position: absolute;
+        font-size: 1.15rem;
+        opacity: 0.28;
+        animation: nyFloat 9s ease-in-out infinite;
+    }
+    .ny-spark.s1 { top: 8%; left: 6%; font-size: 1.35rem; animation-delay: 0s; }
+    .ny-spark.s2 { top: 14%; right: 8%; font-size: 1.25rem; animation-delay: 1.4s; }
+    .ny-spark.s3 { top: 38%; left: 3%; font-size: 1.05rem; animation-delay: 2.8s; }
+    .ny-spark.s4 { top: 44%; right: 4%; font-size: 1.2rem; animation-delay: 0.9s; }
+    .ny-spark.s5 { top: 72%; left: 7%; font-size: 1.15rem; animation-delay: 3.6s; }
+    .ny-spark.s6 { top: 78%; right: 7%; font-size: 1.3rem; animation-delay: 2.1s; }
+    .ny-spark.s7 { top: 24%; left: 16%; font-size: 0.95rem; animation-delay: 4.2s; }
+    .ny-spark.s8 { top: 62%; right: 14%; font-size: 0.95rem; animation-delay: 1.9s; }
+
+    @keyframes nyFloat {
+        0%, 100% { transform: translateY(0px) rotate(0deg); opacity: 0.22; }
+        50% { transform: translateY(-10px) rotate(8deg); opacity: 0.42; }
     }
 
     .block-container {
         max-width: 700px !important;
         padding-top: 2rem !important;
         padding-bottom: 3rem !important;
+        position: relative;
+        z-index: 1;
     }
 
     /* Step progress pills */
@@ -278,7 +309,7 @@ st.markdown(
         font-size: 0.78rem;
         font-weight: 600;
         letter-spacing: 0.01em;
-        background: rgba(255, 255, 255, 0.78);
+        background: rgba(255, 255, 255, 0.82);
         border: 1px solid #e2e8f0;
         color: #64748b;
         backdrop-filter: blur(8px);
@@ -297,10 +328,10 @@ st.markdown(
     /* Hero card */
     .hero-card {
         background: rgba(255, 255, 255, 0.93);
-        border: 1px solid rgba(226, 232, 240, 0.95);
+        border: 1px solid rgba(253, 230, 138, 0.65);
         border-radius: 22px;
         padding: 2.15rem 2.2rem 1.85rem 2.2rem;
-        box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.12);
+        box-shadow: 0 18px 45px -20px rgba(15, 23, 42, 0.14);
         backdrop-filter: blur(12px);
         margin-bottom: 1.45rem;
         text-align: center;
@@ -311,19 +342,20 @@ st.markdown(
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.12em;
-        color: #6366f1;
-        background: #eef2ff;
-        padding: 0.3rem 0.75rem;
+        color: #b45309;
+        background: #fef3c7;
+        border: 1px solid #fde68a;
+        padding: 0.3rem 0.85rem;
         border-radius: 999px;
         margin-bottom: 0.9rem;
     }
     .hero-title {
         font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-        font-size: 2.5rem;
+        font-size: 2.35rem;
         font-weight: 600;
         color: #0f172a;
-        margin: 0 0 0.7rem 0;
-        line-height: 1.15;
+        margin: 0 0 0.75rem 0;
+        line-height: 1.18;
     }
     .hero-subtitle {
         font-size: 0.98rem;
@@ -480,14 +512,30 @@ st.markdown(
         padding: 0.75rem 1.25rem !important;
     }
 
-    /* Footer note */
-    .micro-footer {
+    /* Bottom app-code note */
+    .app-code-note {
+        margin-top: 1.75rem;
+        padding: 0.9rem 1.15rem;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.78);
+        border: 1px dashed #cbd5e1;
         text-align: center;
-        font-size: 0.8rem;
-        color: #94a3b8;
-        margin-top: 1.5rem;
+        font-size: 0.84rem;
+        line-height: 1.55;
+        color: #475569;
     }
     </style>
+
+    <div class="ny-bg" aria-hidden="true">
+        <span class="ny-spark s1">🎆</span>
+        <span class="ny-spark s2">🥂</span>
+        <span class="ny-spark s3">✨</span>
+        <span class="ny-spark s4">🎊</span>
+        <span class="ny-spark s5">✨</span>
+        <span class="ny-spark s6">🎇</span>
+        <span class="ny-spark s7">⭐</span>
+        <span class="ny-spark s8">✨</span>
+    </div>
     """,
     unsafe_allow_html=True,
 )
@@ -622,9 +670,9 @@ def submission_modal(selected_value, feedback, prefilled_note=""):
         height=110,
     )
     entered_code = st.text_input(
-        "Passcode / Secret Code (optional)",
+        "App Code / Passcode (optional)",
         type="password",
-        placeholder="e.g., COFFEE2026",
+        placeholder="Enter the app code shared with you",
     )
 
     if st.button("Confirm & Send 📩", type="primary", use_container_width=True):
@@ -699,11 +747,11 @@ else:
     st.markdown(
         """
         <div class="hero-card">
-            <div class="eyebrow">A Quick, Honest Question</div>
-            <h1 class="hero-title">Hello K ✨</h1>
+            <div class="eyebrow">🎆 Happy New Year 2027 🥂</div>
+            <h1 class="hero-title">Happy New Year, K ✨</h1>
             <p class="hero-subtitle">
-                My organization wants me to learn Streamlit — so with their incentive and a little help from AI code editors,
-                I wanted to ask you this directly, without any games or pressure.
+                Hope 2027 brings you good health, easy mornings, meaningful wins, and plenty of reasons to smile.
+                I figured January 1st is the best excuse to stop overthinking and just ask you directly.
             </p>
             <div class="question-banner">
                 Would it be alright if I get to know you a bit better?
@@ -771,7 +819,13 @@ else:
     ):
         submission_modal(selection, selected_suboption, inline_feedback.strip())
 
-    st.markdown(
-        '<div class="micro-footer">Your response is sent privately · No account required</div>',
-        unsafe_allow_html=True,
-    )
+# --- Final App-Code Verification Note ---
+st.markdown(
+    """
+    <div class="app-code-note">
+        <strong>Note:</strong> Since this app is open to the public, I’ve shared an app code in the message.
+        While responding back, please include that app code so that I know this response came from you.
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
