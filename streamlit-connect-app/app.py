@@ -18,8 +18,12 @@ st.set_page_config(
 )
 
 # --- Session State Defaults ---
-if "selection" not in st.session_state:
-    st.session_state.selection = "Maybe"
+if "selection" not in st.session_state or st.session_state.selection not in (
+    "Yes",
+    "Not sure yet",
+    "No",
+):
+    st.session_state.selection = "Not sure yet"
 if "submitted" not in st.session_state:
     st.session_state.submitted = False
 if "submitted_choice" not in st.session_state:
@@ -525,62 +529,64 @@ Someone just submitted your response form!
         return False, f"Failed to send email: {str(e)}"
 
 
-# --- Humanised Option Content & Sub-Options ---
+# --- Option Content & Sub-Options ---
 OPTION_CONFIG = {
     "Yes": {
-        "button_label": "💚 Yes, I'd like that",
+        "button_label": "💚 Yes",
         "box_class": "yes-box",
-        "title": "💚 That honestly made my day.",
-        "copy": (
-            "No awkward scripts or big expectations — just genuine conversation, "
-            "a few laughs, and seeing how naturally we get along. "
-            "Pick whatever feels easiest for you as a first step."
-        ),
-        "radio_label": "What sounds like the nicest way to start?",
+        "title": "💚 Yes",
+        "copy": "",
+        "radio_label": "What sounds like the nicest way for us to start?",
         "sub_options": [
-            "Start with relaxed texting for a few days — easy and unhurried",
-            "Grab a casual coffee or chai sometime and chat in person",
-            "A quick, no-pressure phone or voice call when we're both free",
-            "Surprise me — I'm open to keeping it spontaneous and simple",
+            "You write any questions you have for me in this app, and I'll reply over the next few days.",
+            "We text casually for a few days, easy and unhurried. I'll add a feature to this app so you don't need to share any personal details.",
+            "We have a quick call when we're both free.",
+            "We grab a casual snack sometime and chat in person.",
+            "We plan something fun together, like board game, bowling or a arcade game.",
+            "We keep it simple and spontaneous, and you can surprise!",
         ],
         "note_label": "Anything you'd like to share? (optional)",
-        "note_placeholder": "e.g., Best time to chat, favorite coffee spot, or just a hello...",
+        "note_placeholder": "e.g., Your questions, preferred day/time, or just a quick hello...",
     },
-    "Maybe": {
-        "button_label": "🤔 Maybe, let's see",
+    "Not sure yet": {
+        "button_label": "🤔 Not sure yet",
         "box_class": "maybe-box",
-        "title": "🤔 Totally fair — zero rush.",
+        "title": "🤔 Not sure yet (totally fair, there's no rush)",
         "copy": (
-            "It's completely healthy to take a beat before saying yes to someone new. "
-            "We don't have to overthink it or jump into anything heavy. "
-            "Let me know what pace would make you feel most comfortable."
+            "I'm a little sceptical and scared too, mostly because I don't know how you'll respond. "
+            "I've tried to think through the possibilities, but I can't cover them all. "
+            "Your reasons may differ from mine, but I'd suggest giving it one try. "
+            "If you say yes today, you're still free to stop the conversation tomorrow."
         ),
-        "radio_label": "What would help you feel more comfortable?",
+        "radio_label": "What would make you feel more comfortable?",
         "sub_options": [
-            "Keep things light over text first and see if the conversation flows",
-            "Things are hectic right now — maybe revisit when life slows down a bit",
-            "Happy to start strictly as friends with no expectations",
-            "I have a quick question or two before deciding",
+            "We can plan the pace that suits you best and makes you feel the most comfortable.",
+            "We start with light conversation about books, shows or things we like, and see if the conversation flows.",
+            "You message me here whenever you like, even during your workday, and pause whenever you need. I'll be all ears.",
+            "If you’re looking for a more meaningful activity, you could share about cloud engineering or infrastructure management. There are definitely some things I could learn.",
+            "If you’re interested in learning something in data and analytics engineering, I can help you with that too.",
         ],
         "note_label": "Any thoughts or questions on your mind? (optional)",
         "note_placeholder": "e.g., What's making you hesitate, or anything you'd like to ask me...",
     },
     "No": {
-        "button_label": "🤍 No, thanks",
+        "button_label": "🤍 No",
         "box_class": "no-box",
-        "title": "🤍 Completely understood and respected.",
+        "title": "🤍 No",
         "copy": (
-            "Thank you for being upfront — I genuinely appreciate honesty over mixed signals. "
-            "There's no awkwardness at all on my side. If you're comfortable sharing, "
-            "picking a reason below helps me get the full picture (totally optional)."
+            "Thank you for being upfront. I appreciate your honesty over mixed signals, "
+            "and there's no awkwardness from my side. You don't owe me a reason, "
+            "but if you're comfortable sharing one, it would help me get closure."
         ),
-        "radio_label": "If you don't mind sharing, which fits best? (optional)",
+        "radio_label": "If you're comfortable sharing, which fits best? (optional)",
         "sub_options": [
-            "I'm already seeing someone or emotionally unavailable right now",
-            "I'm focused on myself / work and not looking to meet anyone new",
-            "I'd prefer to keep things strictly friendly or professional",
-            "Just not feeling that spark — nothing personal at all",
-            "Prefer not to say",
+            "I'm already seeing someone, or I'm married.",
+            "I'm not emotionally available right now.",
+            "I'm focused on work and not looking to meet anyone new.",
+            "I feel your mistakes can't be put right.",
+            "I found your behaviour misleading or not fully forthcoming.",
+            "I don't feel there could be a spark.",
+            "Something else.",
         ],
         "note_label": "Anything else you'd like to add? (optional)",
         "note_placeholder": "A quick note if you'd like — otherwise feel free to leave this blank...",
@@ -599,7 +605,7 @@ render_background_music(play_music)
 # --- Modal Dialog ---
 @st.dialog("Almost done — send your answer")
 def submission_modal(selected_value, feedback, prefilled_note=""):
-    emoji_map = {"Yes": "💚", "Maybe": "🤔", "No": "🤍"}
+    emoji_map = {"Yes": "💚", "Not sure yet": "🤔", "No": "🤍"}
     st.markdown(
         f'<div class="summary-chip">{emoji_map.get(selected_value, "✨")} Your answer: <strong>{selected_value}</strong></div>',
         unsafe_allow_html=True,
@@ -714,7 +720,7 @@ else:
     )
 
     choice_cols = st.columns(3, gap="small")
-    for col, val in zip(choice_cols, ["Yes", "Maybe", "No"]):
+    for col, val in zip(choice_cols, ["Yes", "Not sure yet", "No"]):
         with col:
             is_selected = st.session_state.selection == val
             if st.button(
@@ -730,11 +736,12 @@ else:
     cfg = OPTION_CONFIG[selection]
 
     # --- Dynamic Response Card ---
+    copy_html = f'<p class="status-copy">{cfg["copy"]}</p>' if cfg["copy"] else ""
     st.markdown(
         f"""
         <div class="status-box {cfg['box_class']}">
             <div class="status-title">{cfg['title']}</div>
-            <p class="status-copy">{cfg['copy']}</p>
+            {copy_html}
         </div>
         """,
         unsafe_allow_html=True,
